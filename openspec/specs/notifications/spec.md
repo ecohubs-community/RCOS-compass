@@ -20,15 +20,44 @@ sending mail MUST NOT happen during that transaction.
 ### Requirement: A member is told what happened where they can act on it
 
 The application MUST record a notification for each recipient of an event that
-concerns them — a proposal or reply in a discussion they joined, a mention, a
-consent round opened or closing, a decision frozen, a review date reached, a
-discussion they opened gone quiet, a change to their role, a withdrawn compliance
-claim for stewards — and MUST show them in the application, in the bell and on the
-notifications page.
+concerns them — a proposal posted in their community, a reply in a discussion
+they joined, a mention, a consent round opened with a deadline or closing, a
+decision frozen, a review date reached, a discussion they opened gone quiet, a
+change to their role, a withdrawn compliance claim for stewards — and MUST show
+them in the application, in the bell and on the notifications page.
+
+A proposal version MUST notify every current member of the community except its
+author and the members it mentions, who are told of the mention instead. A
+member who still has an unread proposal notification for that discussion MUST
+NOT get a second one or a second email: the unread one is brought to the top. A
+round opened by a member's first response MUST notify only the eligible members
+who joined after the version was posted, because everyone else was told when it
+was posted. A round a steward opens deliberately MUST notify its eligible
+members.
 
 #### Scenario: A proposal is posted
-- **WHEN** a member posts a proposal in a discussion others have joined
-- **THEN** each of those members has a notification
+- **WHEN** a member posts a proposal in a discussion nobody else has joined
+- **THEN** every other current member of the community has a notification
+
+#### Scenario: A proposal mentions someone
+- **WHEN** a proposal mentions Lena
+- **THEN** Lena has the mention notification and no second notification for the same post
+
+#### Scenario: Versions posted before a member looked
+- **WHEN** a second version is posted while Marco's notice of the first is unread
+- **THEN** Marco has one proposal notification and one email, not two
+
+#### Scenario: The first response opens the round
+- **WHEN** Bruno's response opens the round on a version
+- **THEN** no member who was a member when the version was posted is notified that a round opened
+
+#### Scenario: A member joined after the version was posted
+- **WHEN** Carla joins after a version is posted and a response then opens its round
+- **THEN** Carla, who is eligible and was never told of the version, is notified
+
+#### Scenario: A steward opens a round with a deadline
+- **WHEN** a steward opens a round on a version with a closing time
+- **THEN** each eligible member except the steward is notified
 
 #### Scenario: The author of the event
 - **WHEN** a member performs the action themselves
@@ -368,16 +397,24 @@ claim without notifying anyone.
 
 ### Requirement: Events that need attention now are emailed after the act commits
 
-The application MUST send email for a consent round opening or closing, a role
-change, a removal and a withdrawn compliance claim from a background job after the
-act's transaction commits. It MUST carry a subject line, a sentence naming the kind of
-event and the community, a link into the application, and a link to email
-preferences — and MUST NOT carry discussion, proposal, definition or decision text.
-It MUST NOT be sent to a member who has turned email off.
+The application MUST send email for a proposal posted, a consent round opening
+or closing, a role change, a removal and a withdrawn compliance claim from a
+background job after the act's transaction commits. It MUST carry a subject
+line, a sentence naming the kind of event and the community, a link into the
+application, and a link to email preferences — and MUST NOT carry discussion,
+proposal, definition or decision text. It MUST NOT be sent to a member who has
+turned email off. A send refused because no mail server is configured MUST be
+recorded and MUST NOT be retried, since no retry can succeed before an operator
+configures one.
 
 #### Scenario: A role change
 - **WHEN** a member's role is changed
 - **THEN** an email is sent after the change commits, naming the community and linking to it, with no other content
+
+#### Scenario: A proposal is posted
+- **WHEN** Ana posts a proposal titled "Quiet hours"
+- **THEN** each other member with email on is sent an email naming the community and linking to the discussion
+- **AND** the email does not contain "Quiet hours" or any of the proposal's text
 
 #### Scenario: Email off
 - **WHEN** a member who turned email off becomes eligible for a closing consent round
@@ -386,6 +423,10 @@ It MUST NOT be sent to a member who has turned email off.
 #### Scenario: The send fails
 - **WHEN** the mail server refuses the message
 - **THEN** the role change stands, and the failure is recorded for the status page
+
+#### Scenario: No mail server is configured
+- **WHEN** a notification email is due and the server has no `SMTP_URL`
+- **THEN** the failure is recorded for the status page once, and the email is not retried
 
 #### Scenario: Opening from an email
 - **WHEN** a member follows the link in an email

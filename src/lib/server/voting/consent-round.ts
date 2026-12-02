@@ -1,4 +1,4 @@
-import { and, count, eq, isNull } from 'drizzle-orm';
+import { and, count, eq, gt, inArray, isNull } from 'drizzle-orm';
 import { error } from '@sveltejs/kit';
 import { requirePermission, requireWritableCommunity, type Ctx } from '../auth/guard.js';
 import { getDb, type Db } from '../db/index.js';
@@ -131,12 +131,19 @@ function createRound(
 	/**
 	 * Everyone entitled to answer, told that they can.
 	 *
-	 * Worded for what is true on both paths. A round now usually opens because
-	 * somebody responded, so "a consent round is open" would be a sentence about
-	 * bookkeeping; what the recipient needs to know is that there is a proposal
-	 * waiting for them. `notify` drops the actor, so the person whose response
-	 * opened the round is not told about their own click.
+	 * A round a steward opens, or gives a deadline, tells all of them: there is
+	 * now a date to answer by. A round opened by a first response tells only
+	 * those who joined after the version was posted. Everyone else was told
+	 * then (`proposal.posted`, `openspec/changes/members-come-back` D1), and
+	 * telling them again here was a second email for the same version — but
+	 * the snapshot above makes a newcomer eligible, and nothing else would ever
+	 * tell them. `notify` drops the actor either way.
 	 */
+	const recipients =
+		input.openedBy === null
+			? joinedSincePosted(tx, input.proposalPostId, eligibleIds)
+			: eligibleIds;
+	if (recipients.length === 0) return roundId;
 	notify(tx, ctx, {
 		kind: 'consent.opened',
 		subjectType: 'discussion',
@@ -150,11 +157,27 @@ function createRound(
 					.where(eq(discussion.id, input.discussionId))
 					.get()?.title ?? ''
 		},
-		recipients: eligibleIds,
+		recipients,
 		mail: true
 	});
 
 	return roundId;
+}
+
+/** Of these memberships, the ones that began after the proposal was posted. */
+function joinedSincePosted(tx: Db, proposalPostId: string, membershipIds: string[]): string[] {
+	const posted = tx
+		.select({ at: post.createdAt })
+		.from(post)
+		.where(eq(post.id, proposalPostId))
+		.get()?.at;
+	if (!posted) return [];
+	return tx
+		.select({ id: membership.id })
+		.from(membership)
+		.where(and(inArray(membership.id, membershipIds), gt(membership.joinedAt, posted)))
+		.all()
+		.map((row) => row.id);
 }
 
 function roundInCommunity(db: Db, ctx: Ctx, roundId: string) {

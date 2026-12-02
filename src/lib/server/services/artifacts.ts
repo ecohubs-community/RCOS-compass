@@ -4,7 +4,10 @@ import { ctxCan, requirePermission, type Ctx } from '../auth/guard.js';
 import { getDb, type Db } from '../db/index.js';
 import { definition } from '../db/schema/definitions.js';
 import type { DefinitionStatus } from '../../shared/definition-status.js';
+import { anonymousIn, asSignedIn } from '../auth/audience.js';
 import { activeStandardView, answeredSections, progressOf } from './completeness.js';
+import { publishedArtifacts } from './public-index.js';
+import { renderArtifact, type RenderedSection } from './render-artifact.js';
 import { restrictedInClosedLayers } from './layer-checks.js';
 import { statusesBySection } from './provenance.js';
 import { publicationHistory, type PublicationEvent } from './publishing.js';
@@ -65,6 +68,8 @@ export type ArtifactDetail = {
 	/** Every adopted answer is world-readable, some are, or none. */
 	publication: 'public' | 'partly' | 'internal' | 'nothing_adopted';
 	history: PublicationEvent[];
+	/** The adopted text of each answered section the reader may read. */
+	text: RenderedSection[];
 };
 
 export function artifactDetail(ctx: Ctx, key: string, options: { db?: Db } = {}): ArtifactDetail {
@@ -216,6 +221,125 @@ export function artifactDetail(ctx: Ctx, key: string, options: { db?: Db } = {})
 					: world > 0
 						? 'partly'
 						: 'internal',
-		history: publicationHistory(ctx, key, { db })
+		history: publicationHistory(ctx, key, { db }),
+		text: adoptedText(db, ctx, key)
+	};
+}
+
+/**
+ * What the community decided, section by section, as this reader may read it.
+ *
+ * The page listed which definition answers each section and never the words —
+ * a member could see that the Purpose Charter was adopted and not what it
+ * says. Through `renderArtifact`, the renderer the public page and the export
+ * use, with the reader's own audience: a restricted definition comes back
+ * without its text for somebody who may not read it, and nothing here decides
+ * that again.
+ */
+function adoptedText(db: Db, ctx: Ctx, key: string): RenderedSection[] {
+	const rendered = renderArtifact(db, asSignedIn(ctx), key);
+	return rendered ? rendered.sections.filter((section) => section.body !== null) : [];
+}
+
+export type ArtifactRow = {
+	key: string;
+	title: string;
+	summary: string | null;
+	layer: number | null;
+	mandatory: boolean;
+	authored: number;
+	answered: number;
+	/** Of sections answered — progress, never compliance (`provenance-ui` D4). */
+	percent: number;
+	complete: boolean;
+	published: boolean;
+	/**
+	 * The first section still without an adopted definition — where "Start it"
+	 * should land, so the button opens the work rather than the top of a page
+	 * somebody then has to read through.
+	 */
+	firstMissing: string | null;
+};
+
+export type ArtifactCounts = {
+	/** Mandatory artifacts — the number the sidebar shows, and the claim reads. */
+	required: number;
+	/** …of those, complete. */
+	complete: number;
+	/** Artifacts the standard offers and does not require; never in `required`. */
+	optional: number;
+	/** Required and not begun: the ones that make the outward claim false. */
+	notStarted: number;
+	published: number;
+	mandatoryIncomplete: number;
+};
+
+/**
+ * The Artifacts list: every artifact, in the standard's order, and the counts
+ * above it.
+ *
+ * The order is the standard's own, by layer then position, rather than by how
+ * far along each one is. Sorting by progress would put the finished work at the
+ * top and bury what is missing, which is the opposite of what the list is for.
+ *
+ * The headline count is of *mandatory* artifacts. It said "3 of 22" while the
+ * sidebar said "3 of 21" — the same fact counted over two sets — and a page
+ * whose value is that its numbers are checkable cannot have two of them
+ * disagree (`openspec/changes/members-come-back`).
+ */
+export function listArtifacts(
+	ctx: Ctx,
+	options: { db?: Db } = {}
+): { artifacts: ArtifactRow[]; counts: ArtifactCounts } | null {
+	requirePermission(ctx, 'community.read');
+	const db = options.db ?? getDb();
+	const standard = activeStandardView(db, ctx);
+	if (!standard) return null;
+
+	const answered = answeredSections(db, standard.row.id);
+	/**
+	 * What a stranger can see, asked as a stranger.
+	 *
+	 * `anonymousIn` rather than this member's own audience: "on your public page"
+	 * has to mean what the public can read, and a steward's view of it would
+	 * count things nobody outside can open.
+	 */
+	const published = new Set(
+		publishedArtifacts(db, anonymousIn(ctx.community.id)).map((a) => a.key)
+	);
+	const locale = ctx.community.locale as 'en';
+
+	const artifacts: ArtifactRow[] = standard.view.artifacts
+		.map((artifact) => {
+			const progress = progressOf(standard, artifact.key, answered);
+			const text = standard.view.localise(artifact.i18n, locale).value;
+			return {
+				key: artifact.key,
+				title: text.title ?? artifact.key,
+				summary: text.summary,
+				layer: artifact.layer,
+				mandatory: artifact.mandatory,
+				authored: progress.authored,
+				answered: progress.answered,
+				percent:
+					progress.authored === 0 ? 0 : Math.round((progress.answered / progress.authored) * 100),
+				complete: progress.complete,
+				published: published.has(artifact.key),
+				firstMissing: progress.missing[0] ?? null
+			};
+		})
+		.sort((a, b) => (a.layer ?? 99) - (b.layer ?? 99) || a.title.localeCompare(b.title));
+
+	const required = artifacts.filter((a) => a.mandatory);
+	return {
+		artifacts,
+		counts: {
+			required: required.length,
+			complete: required.filter((a) => a.complete).length,
+			optional: artifacts.length - required.length,
+			notStarted: required.filter((a) => a.answered === 0).length,
+			published: artifacts.filter((a) => a.published).length,
+			mandatoryIncomplete: required.filter((a) => !a.complete).length
+		}
 	};
 }

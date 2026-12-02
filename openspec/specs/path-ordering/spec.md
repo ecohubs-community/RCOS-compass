@@ -55,7 +55,9 @@ the content that exists.
 ### Requirement: An item's stated reason comes from the same computation as its rank
 
 The sentence explaining why an item is where it is MUST be derived from the
-contributions that placed it. It MUST NOT be written or stored separately.
+contributions that placed it. It MUST NOT be written or stored separately. A
+reason that counts clauses MUST say that it counts required clauses, so it never
+contradicts the list of references shown beside it.
 
 #### Scenario: The risk profile moved something up
 - **WHEN** an item ranks highly because of the community's risk profile
@@ -68,6 +70,10 @@ contributions that placed it. It MUST NOT be written or stored separately.
 #### Scenario: The weights change
 - **WHEN** a weight is changed so that a different input dominates
 - **THEN** the item's reason changes with its position
+
+#### Scenario: A section owns optional clauses as well as required ones
+- **WHEN** a section owns two required clauses and one that is not required
+- **THEN** its reason says it answers 2 required clauses, while its references list all three
 
 ### Requirement: A member's own order is theirs until a steward publishes it
 
@@ -160,3 +166,4 @@ defaults to look tidier — would otherwise break it silently.
 #### Scenario: The defaults are rebalanced
 - **WHEN** the default weights no longer satisfy that condition against the loaded standard
 - **THEN** the build fails, rather than the ordering quietly changing
+

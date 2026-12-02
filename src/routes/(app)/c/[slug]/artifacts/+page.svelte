@@ -67,8 +67,13 @@
 			<div>
 				<dt class="text-fg-muted text-meta">{m.artifacts_title()}</dt>
 				<dd class="text-title" data-tabular>
-					{m.artifacts_complete_of({ complete: data.counts.complete, total: data.counts.total })}
+					{m.artifacts_complete_of({ complete: data.counts.complete, total: data.counts.required })}
 				</dd>
+				{#if data.counts.optional > 0}
+					<dd class="text-fg-muted text-meta" data-tabular>
+						{m.artifacts_optional_extra({ count: data.counts.optional })}
+					</dd>
+				{/if}
 			</div>
 			<div>
 				<dt class="text-fg-muted text-meta">{m.artifacts_status_not_started()}</dt>

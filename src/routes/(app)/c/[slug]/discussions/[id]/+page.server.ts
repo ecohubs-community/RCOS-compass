@@ -7,7 +7,7 @@ import { getDb } from '#lib/server/db/index.ts';
 import { decision } from '#lib/server/db/schema/decisions.ts';
 import type { Discussion } from '#lib/server/db/schema/discussions.ts';
 import { enqueue } from '#lib/server/jobs/queue.ts';
-import { freeze } from '#lib/server/services/decisions.ts';
+import { freeze, suggestedDecisionType } from '#lib/server/services/decisions.ts';
 import { listMembers } from '#lib/server/services/members.ts';
 import {
 	addMessage,
@@ -44,7 +44,7 @@ import { listResponses, roundFor } from '#lib/server/voting/consent-round.ts';
 import type { Actions, PageServerLoad, RequestEvent } from './$types';
 import { run } from '#lib/server/http/form-action.ts';
 import { localDateTime, localMidnight } from '#lib/time/format.ts';
-import { mentionsToNames } from '#lib/shared/mentions.ts';
+import { mentionsToNames, unresolvedMentions } from '#lib/shared/mentions.ts';
 
 /**
  * One thread, one version on the table, and the freeze. UI spec §5.1, §4.6.
@@ -144,6 +144,8 @@ export const load: PageServerLoad = ({ locals, params, url }) => {
 				}
 			: null;
 
+	const requirement = threadRequirement(ctx, thread, { db });
+
 	const mentions = mentionDirectory(
 		ctx,
 		posts.map((entry) => entry.body),
@@ -201,7 +203,15 @@ export const load: PageServerLoad = ({ locals, params, url }) => {
 		 * sheet each opens. Loaded with the page — a few clauses — so the sheet
 		 * opens without a round trip.
 		 */
-		requirement: threadRequirement(ctx, thread, { db }),
+		requirement,
+		/**
+		 * The decision type the freeze form starts on. RCOS §8.1.4 classes a
+		 * change to Layer 0 — purpose, scope, invariants, identity — as
+		 * constitutional; the form used to start every freeze on operational,
+		 * including the community's Primary Purpose. A suggestion: the steward
+		 * still chooses, and the service records what they submit.
+		 */
+		freezeType: suggestedDecisionType(requirement?.layer ?? null),
 		/** What a proposal here should cover, and example answers. Compass's, not RCOS's. */
 		guide: threadGuide(ctx, thread, { db }),
 		/** Names for `@M-0142` in the thread, and who the composer can offer. */
@@ -228,6 +238,12 @@ export const load: PageServerLoad = ({ locals, params, url }) => {
 					? mentionsToNames(entry.body, mentions.members)
 					: null,
 			objectionState: entry.objectionState,
+			/**
+			 * "@Ana" that reached nobody because two members are called Ana — told
+			 * to the author, under their own post, until they edit it.
+			 */
+			unmentioned:
+				entry.authorId === ctx.user.id ? unresolvedMentions(entry.body, mentions.members) : [],
 			author: entry.author,
 			body: parseMarkdown(entry.body),
 			createdAt: entry.createdAt.getTime(),
@@ -262,6 +278,10 @@ export const load: PageServerLoad = ({ locals, params, url }) => {
 			/** The text as the revise box starts from it — mentions as names. */
 			raw: mentionsToNames(selected.body, mentions.members),
 			body: parseMarkdown(selected.body),
+			unmentioned:
+				selected.authorId === ctx.user.id
+					? unresolvedMentions(selected.body, mentions.members)
+					: [],
 			/**
 			 * Whether this version is the one being asked about — which is what
 			 * every caller of `isLatest` has always meant, back when the two could

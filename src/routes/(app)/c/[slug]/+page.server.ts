@@ -1,3 +1,4 @@
+import { gettingStarted, isNewMember, waitingOn } from '#lib/server/services/dashboard.ts';
 import { listDecisions } from '#lib/server/services/decisions.ts';
 import { languageCoverage } from '#lib/server/services/evidence.ts';
 import { needsAttention, path } from '#lib/server/services/path.ts';
@@ -16,6 +17,15 @@ export const load: PageServerLoad = ({ locals }) => {
 	const remaining = path(ctx);
 
 	return {
+		/**
+		 * What is asked of this member, first. A proposal nobody knows is
+		 * waiting is one nobody answers (`openspec/changes/members-come-back`).
+		 */
+		waiting: waitingOn(ctx),
+		/** Day one, for a steward; null once the community has begun. */
+		start: gettingStarted(ctx),
+		/** A member who has not taken part yet. */
+		welcome: isNewMember(ctx),
 		// The hero block: five plain-language questions, not clause text.
 		next: remaining.slice(0, 5),
 		remaining: remaining.length,

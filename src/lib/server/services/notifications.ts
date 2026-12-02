@@ -188,6 +188,66 @@ export function notifyReply(
 }
 
 /**
+ * A new version on the table, told to each recipient — once until they look.
+ *
+ * Every member hears of a proposal, by email too (`openspec/changes/
+ * members-come-back` D1), so five quick revisions must not be five emails to
+ * everyone. A recipient whose last proposal notice for this discussion is still
+ * unread has it brought to the top, with no new row and no new email: when they
+ * open it they see the version on the table, whichever that now is. One who has
+ * read theirs is told again, because this is a text they have not seen.
+ */
+export function notifyProposal(
+	db: Db,
+	ctx: Ctx,
+	input: { discussionId: string; title: string; recipients: string[] }
+): number {
+	const recipients = currentMembers(
+		db,
+		ctx.community.id,
+		[...new Set(input.recipients)].filter((id) => id !== ctx.membership.id)
+	);
+	if (recipients.length === 0) return 0;
+
+	const pending = db
+		.select({ id: notification.id, to: notification.recipientMembershipId })
+		.from(notification)
+		.where(
+			and(
+				eq(notification.communityId, ctx.community.id),
+				inArray(notification.recipientMembershipId, recipients),
+				eq(notification.kind, 'proposal.posted'),
+				eq(notification.subjectId, input.discussionId),
+				isNull(notification.readAt)
+			)
+		)
+		.all();
+	if (pending.length > 0) {
+		db.update(notification)
+			.set({ params: { title: input.title }, createdAt: new Date(ctx.now()) })
+			.where(
+				inArray(
+					notification.id,
+					pending.map((row) => row.id)
+				)
+			)
+			.run();
+	}
+	const unread = new Set(pending.map((row) => row.to));
+
+	notify(db, ctx, {
+		kind: 'proposal.posted',
+		subjectType: 'discussion',
+		subjectId: input.discussionId,
+		summary: input.title,
+		params: { title: input.title },
+		recipients: recipients.filter((id) => !unread.has(id)),
+		mail: true
+	});
+	return recipients.length;
+}
+
+/**
  * The current memberships of this community a text mentions by number, without
  * the author. A number that belongs to nobody here — another community's, a
  * former member's, a typo — mentions nobody.

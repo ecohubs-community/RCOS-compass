@@ -6,8 +6,11 @@ import { setDbForTests, type Db } from '../../src/lib/server/db/index.js';
 import { decision } from '../../src/lib/server/db/schema/decisions.js';
 import { communityArtifact, definition } from '../../src/lib/server/db/schema/definitions.js';
 import { communityStandard } from '../../src/lib/server/db/schema/tenancy.js';
-import { artifactDetail } from '../../src/lib/server/services/artifacts.js';
-import { artifactProgress } from '../../src/lib/server/services/completeness.js';
+import { artifactDetail, listArtifacts } from '../../src/lib/server/services/artifacts.js';
+import {
+	artifactProgress,
+	incompleteMandatoryArtifacts
+} from '../../src/lib/server/services/completeness.js';
 import { freeze } from '../../src/lib/server/services/decisions.js';
 import { createDefinition } from '../../src/lib/server/services/definitions.js';
 import { addProposal, openDiscussion } from '../../src/lib/server/services/discussions.js';
@@ -253,5 +256,43 @@ describe('publishing an artifact is a decision', () => {
 			.run();
 		publish(ctx, { type: 'artifact', id }, { db });
 		expect(decisions().at(-1)!.title).toBe('Published Community Agreements');
+	});
+});
+
+describe('the adopted text', () => {
+	it('shows what was decided, under the section it answers', () => {
+		adoptSection(PRIMARY);
+		const { text } = artifactDetail(memberCtx, CHARTER, { db });
+
+		expect(text.map((section) => [section.key, section.body])).toEqual([[PRIMARY, 'Our answer.']]);
+		expect(text[0]!.adopted?.decisionRef).toMatch(/^DEC-/);
+	});
+
+	it('shows nothing for a section not yet decided', () => {
+		expect(artifactDetail(memberCtx, CHARTER, { db }).text).toEqual([]);
+	});
+
+	it("keeps a restricted answer's words from a member who may not read them", () => {
+		const row = adoptSection(PRIMARY);
+		db.update(definition).set({ visibility: 'restricted' }).where(eq(definition.id, row.id)).run();
+
+		expect(artifactDetail(memberCtx, CHARTER, { db }).text).toEqual([]);
+		expect(artifactDetail(ctx, CHARTER, { db }).text.map((s) => s.key)).toEqual([PRIMARY]);
+	});
+});
+
+describe('the Artifacts list', () => {
+	it('counts required artifacts the way the sidebar does, and optional ones apart', () => {
+		adoptSection(PRIMARY);
+		const listed = listArtifacts(memberCtx, { db })!;
+		const mandatory = listed.artifacts.filter((a) => a.mandatory).length;
+
+		expect(listed.counts.required).toBe(mandatory);
+		expect(listed.counts.optional).toBe(listed.artifacts.length - mandatory);
+		expect(listed.counts.optional).toBeGreaterThan(0);
+		// The sidebar: mandatory minus the incomplete mandatory ones.
+		expect(listed.counts.complete).toBe(
+			mandatory - incompleteMandatoryArtifacts(memberCtx, { db }).length
+		);
 	});
 });

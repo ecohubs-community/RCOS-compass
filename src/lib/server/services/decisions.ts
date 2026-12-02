@@ -77,6 +77,17 @@ export type FreezeInput = {
 };
 
 /**
+ * The decision type a freeze form starts on, from the layer of what it adopts.
+ *
+ * RCOS §8.1.4: changes to the Layer 0 purpose, scope, invariants or identity
+ * are constitutional. Everything else starts operational, a local definition
+ * included. A suggestion only — `freeze` records the type the steward submits.
+ */
+export function suggestedDecisionType(layer: number | null): 'constitutional' | 'operational' {
+	return layer === 0 ? 'constitutional' : 'operational';
+}
+
+/**
  * The year a reference carries, in the community's own timezone.
  *
  * A community in Ecuador filing at 18:00 local on 31 December must not get next

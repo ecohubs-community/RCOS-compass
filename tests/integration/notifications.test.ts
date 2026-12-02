@@ -6,6 +6,8 @@ import { setDbForTests, type Db } from '../../src/lib/server/db/index.js';
 import { post } from '../../src/lib/server/db/schema/discussions.js';
 import { notification } from '../../src/lib/server/db/schema/notifications.js';
 import { decision } from '../../src/lib/server/db/schema/decisions.js';
+import { job } from '../../src/lib/server/db/schema/jobs.js';
+import { user } from '../../src/lib/server/db/schema/auth.js';
 import {
 	community,
 	communityStandard,
@@ -108,14 +110,95 @@ function threadWith(who: Ctx, others: Ctx[] = []) {
 }
 
 describe('a member is told what happened where they can act on it', () => {
-	it('tells the people who have written in a thread about a new proposal', () => {
-		const thread = threadWith(ana, [marco]);
+	it('tells every other member about a new proposal, in an empty thread too', () => {
+		// openspec/changes/members-come-back D1: a version on the table asks every
+		// member for a response, so it is told to every member — not only to
+		// the people who had already written in the thread, which in a new
+		// thread was nobody.
+		const thread = threadWith(ana);
 		addProposal(ana, { discussionId: thread.id, body: 'Members may leave.' }, { db });
 
-		expect(listNotifications(marco, { db })).toHaveLength(1);
-		expect(listNotifications(marco, { db })[0]!.kind).toBe('proposal.posted');
-		// Lena never joined the thread, so she is not pulled into it.
-		expect(listNotifications(lena, { db })).toHaveLength(0);
+		expect(listNotifications(marco, { db }).map((n) => n.kind)).toEqual(['proposal.posted']);
+		expect(listNotifications(lena, { db }).map((n) => n.kind)).toEqual(['proposal.posted']);
+		expect(listNotifications(ana, { db })).toHaveLength(0);
+	});
+
+	it('tells a member a proposal mentions about the mention, and only that', () => {
+		const thread = threadWith(ana);
+		const seq = String(lena.membership.seq).padStart(4, '0');
+		addProposal(
+			ana,
+			{ discussionId: thread.id, body: `Members may leave. @M-${seq}, does this work?` },
+			{ db }
+		);
+
+		expect(listNotifications(lena, { db }).map((n) => n.kind)).toEqual(['discussion.mention']);
+		expect(listNotifications(marco, { db }).map((n) => n.kind)).toEqual(['proposal.posted']);
+	});
+
+	it('emails a new proposal straight away', () => {
+		const thread = threadWith(ana);
+		addProposal(ana, { discussionId: thread.id, body: 'Members may leave.' }, { db });
+
+		// One mail job per member told: Marco and Lena.
+		expect(db.select().from(job).where(eq(job.kind, 'notification-mail')).all()).toHaveLength(2);
+	});
+
+	it('emails a member once for versions posted before they looked', () => {
+		const thread = threadWith(ana);
+		addProposal(ana, { discussionId: thread.id, body: 'Members may leave.' }, { db });
+		addProposal(ana, { discussionId: thread.id, body: 'Members may leave, with notice.' }, { db });
+
+		// Marco and Lena: one notice each, brought to the top, and one email each.
+		expect(listNotifications(marco, { db }).map((n) => n.kind)).toEqual(['proposal.posted']);
+		expect(db.select().from(job).where(eq(job.kind, 'notification-mail')).all()).toHaveLength(2);
+
+		// Once Marco has read his, the next version is news to him again.
+		markAllRead(marco, { db });
+		addProposal(ana, { discussionId: thread.id, body: 'Members may leave, in writing.' }, { db });
+		expect(listNotifications(marco, { db }).filter((n) => n.readAt === null)).toHaveLength(1);
+		expect(db.select().from(job).where(eq(job.kind, 'notification-mail')).all()).toHaveLength(3);
+	});
+
+	it('tells nobody when a first response opens the round', () => {
+		const thread = threadWith(ana);
+		const proposal = addProposal(ana, { discussionId: thread.id, body: 'The rule.' }, { db });
+		getVotingProvider().respond(marco, { proposalPostId: proposal.id, value: 'consent' }, { db });
+
+		// Everyone was told when the version was posted; a second notice for the
+		// same version was a second email saying the same thing.
+		expect(
+			db.select().from(notification).where(eq(notification.kind, 'consent.opened')).all()
+		).toEqual([]);
+	});
+
+	it('tells a member who joined after the version was posted, when a response opens the round', () => {
+		const thread = threadWith(ana);
+		const proposal = addProposal(ana, { discussionId: thread.id, body: 'The rule.' }, { db });
+		// Joins the day after: never told of the proposal, and eligible once a
+		// response opens the round — so the round is the one thing that tells them.
+		const late = makeMembership(
+			db,
+			ana.community.id,
+			makeUser(db, { email: 'late@example.org' }).id
+		);
+		db.update(membership)
+			.set({ joinedAt: new Date(NOW + DAY) })
+			.where(eq(membership.id, late.id))
+			.run();
+		getVotingProvider().respond(
+			{ ...marco, now: () => NOW + 2 * DAY },
+			{ proposalPostId: proposal.id, value: 'consent' },
+			{ db }
+		);
+
+		expect(
+			db
+				.select({ to: notification.recipientMembershipId })
+				.from(notification)
+				.where(eq(notification.kind, 'consent.opened'))
+				.all()
+		).toEqual([{ to: late.id }]);
 	});
 
 	it('never tells someone about their own act', () => {
@@ -136,8 +219,12 @@ describe('a member is told what happened where they can act on it', () => {
 			{ db }
 		);
 
-		expect(listNotifications(marco, { db })[0]!.kind).toBe('consent.opened');
-		expect(listNotifications(lena, { db })).toHaveLength(1);
+		// A steward choosing a deadline is news; the proposal was told already.
+		expect(listNotifications(marco, { db }).map((n) => n.kind)).toContain('consent.opened');
+		expect(listNotifications(lena, { db }).filter((n) => n.kind === 'consent.opened')).toHaveLength(
+			1
+		);
+		expect(listNotifications(ana, { db })).toHaveLength(0);
 	});
 
 	it('tells the whole community when a decision is frozen', () => {
@@ -283,6 +370,15 @@ describe('reading and marking read', () => {
 describe('replies and mentions', () => {
 	const token = (who: Ctx) => `@M-${String(who.membership.seq).padStart(4, '0')}`;
 	const kinds = (who: Ctx) => listNotifications(who, { db }).map((n) => n.kind);
+
+	it('mentions a member by first name when only one member has it', () => {
+		// The seeded people are all "Test Person"; Lena needs her own name here.
+		db.update(user).set({ name: 'Lena Vogt' }).where(eq(user.id, lena.user.id)).run();
+		const thread = threadWith(ana);
+		addMessage(ana, { discussionId: thread.id, body: '@Lena can you check this?' }, { db });
+
+		expect(kinds(lena)).toEqual(['discussion.mention']);
+	});
 
 	it('collapses three replies into one row that counts them', () => {
 		const thread = threadWith(ana, [marco]);

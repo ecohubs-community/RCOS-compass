@@ -114,13 +114,27 @@ export function startWorker(
 	 */
 	const loop = async (): Promise<void> => {
 		while (!stopped) {
+			let full = false;
 			try {
-				await runOnce(db, handlers, { clock, batchSize });
+				const result = await runOnce(db, handlers, { clock, batchSize });
+				full = result.ran + result.failed >= batchSize;
 			} catch {
 				// runOnce already records per-job failures; a throw here is the queue
 				// itself failing, and the next pass will retry.
 			}
 			if (stopped) break;
+			/**
+			 * A full batch means more is waiting: take the next at once, after one
+			 * turn of the event loop so requests are not starved. Sleeping a second
+			 * between full batches capped the queue at five jobs a second, and a
+			 * proposal now emails every member — a document's extraction could wait
+			 * minutes behind a burst of quick mail jobs
+			 * (`openspec/changes/members-come-back` D8).
+			 */
+			if (full) {
+				await new Promise<void>((resolve) => setImmediate(resolve));
+				continue;
+			}
 			await new Promise<void>((resolve) => {
 				const timer = setTimeout(resolve, intervalMs);
 				// Never hold the process open just to poll.

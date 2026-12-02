@@ -4,6 +4,7 @@
 	import StatusChip from '#lib/components/ui/StatusChip.svelte';
 	import HelpTip from '#lib/components/ui/HelpTip.svelte';
 	import CitedClauses from '#lib/components/ui/CitedClauses.svelte';
+	import { buttonClass } from '#lib/components/ui/Button.svelte';
 	import * as m from '#lib/paraglide/messages.js';
 
 	let { data } = $props();
@@ -23,6 +24,147 @@
 
 <main class="mx-auto w-full max-w-6xl px-6 py-8">
 	<h1 class="text-page font-medium">{data.community.name}</h1>
+
+	{#if data.welcome}
+		<section
+			class="border-border bg-surface mt-6 rounded-(--radius-card) border p-4"
+			aria-labelledby="welcome"
+		>
+			<h2 id="welcome" class="text-section font-medium">
+				{m.dashboard_welcome_title({ community: data.community.name })}
+			</h2>
+			<p class="text-fg-secondary mt-2 max-w-prose">{m.dashboard_welcome_body()}</p>
+			<p class="mt-3 flex flex-wrap gap-x-4 gap-y-2">
+				<a
+					href="#waiting"
+					class="text-fg inline-flex min-h-11 items-center underline underline-offset-2"
+					>{m.dashboard_welcome_waiting()}</a
+				>
+				<a
+					href={links.path(slug)}
+					class="text-fg inline-flex min-h-11 items-center underline underline-offset-2"
+					>{m.dashboard_welcome_path()}</a
+				>
+			</p>
+		</section>
+	{/if}
+
+	{#if data.start}
+		{@const steps = [
+			{
+				done: data.start.described,
+				label: m.dashboard_start_describe(),
+				href: links.interview(slug)
+			},
+			{ done: data.start.invited, label: m.dashboard_start_invite(), href: links.members(slug) },
+			{ done: data.start.discussed, label: m.dashboard_start_discuss(), href: '#next' }
+		]}
+		<section
+			class="border-border bg-surface mt-6 rounded-(--radius-card) border p-4"
+			aria-labelledby="start"
+		>
+			<h2 id="start" class="text-section font-medium">{m.dashboard_start_title()}</h2>
+			<p class="text-fg-muted text-meta mt-1">{m.dashboard_start_intro()}</p>
+			<ol class="mt-3 flex flex-col gap-1">
+				{#each steps as step, index (index)}
+					<li class="flex items-center gap-3">
+						<span
+							class={[
+								'text-meta flex size-6 flex-none items-center justify-center rounded-full border',
+								step.done
+									? 'border-accent-solid bg-accent-solid text-white'
+									: 'border-border text-fg-muted'
+							]}
+							aria-hidden="true">{step.done ? '✓' : index + 1}</span
+						>
+						<span class="sr-only"
+							>{step.done ? m.dashboard_start_done() : m.dashboard_start_todo()}:</span
+						>
+						{#if step.done}
+							<span class="text-fg-muted line-through">{step.label}</span>
+						{:else}
+							<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- links.* or an in-page anchor -->
+							<a
+								href={step.href}
+								class="text-fg inline-flex min-h-11 items-center underline underline-offset-2"
+								>{step.label}</a
+							>
+						{/if}
+					</li>
+				{/each}
+			</ol>
+		</section>
+	{/if}
+
+	<section class="mt-8" aria-labelledby="waiting">
+		<h2 id="waiting" class="text-section font-medium">{m.dashboard_waiting_title()}</h2>
+		{#if data.waiting.respond.length === 0 && data.waiting.record.length === 0 && data.waiting.joinRequests === 0}
+			<p class="text-fg-secondary mt-3">{m.dashboard_waiting_none()}</p>
+		{:else}
+			<ul class="mt-3 flex flex-col gap-2">
+				{#each data.waiting.respond as item (item.discussionId)}
+					<li
+						class="border-border flex flex-wrap items-center gap-x-4 gap-y-2 rounded-(--radius-control) border px-3 py-2"
+					>
+						<div class="min-w-0 flex-1">
+							<p class="text-fg-muted text-meta">{m.dashboard_waiting_respond()}</p>
+							<p class="text-fg font-medium">
+								{item.title}
+								<span class="text-fg-muted text-meta" data-tabular
+									>· {m.dashboard_waiting_version({ version: item.version })}</span
+								>
+								{#if item.closesAt !== null}
+									<span class="text-attention text-meta"
+										>· {m.dashboard_waiting_closes({ when: time.deadline(item.closesAt) })}</span
+									>
+								{/if}
+							</p>
+						</div>
+						<a
+							href={links.discussion(slug, item.discussionId)}
+							class={[buttonClass('primary'), 'min-h-11']}>{m.dashboard_waiting_respond_action()}</a
+						>
+					</li>
+				{/each}
+				{#each data.waiting.record as item (item.discussionId)}
+					<li
+						class="border-border flex flex-wrap items-center gap-x-4 gap-y-2 rounded-(--radius-control) border px-3 py-2"
+					>
+						<div class="min-w-0 flex-1">
+							<p class="text-fg-muted text-meta">{m.dashboard_waiting_record()}</p>
+							<p class="text-fg font-medium">
+								{item.title}
+								<span class="text-fg-muted text-meta" data-tabular
+									>· {m.dashboard_waiting_version({ version: item.version })}</span
+								>
+							</p>
+							<p class="text-fg-muted text-meta">{m.dashboard_waiting_record_hint()}</p>
+						</div>
+						<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- links.freeze is resolve() plus a query -->
+						<a
+							href={links.freeze(slug, item.discussionId)}
+							class={[buttonClass('secondary'), 'min-h-11']}
+							>{m.dashboard_waiting_record_action()}</a
+						>
+					</li>
+				{/each}
+				{#if data.waiting.joinRequests > 0}
+					<li
+						class="border-border flex flex-wrap items-center gap-x-4 gap-y-2 rounded-(--radius-control) border px-3 py-2"
+					>
+						<p class="text-fg min-w-0 flex-1">
+							{data.waiting.joinRequests === 1
+								? m.dashboard_waiting_join_one()
+								: m.dashboard_waiting_join_many({ count: data.waiting.joinRequests })}
+						</p>
+						<a href={links.members(slug)} class={[buttonClass('secondary'), 'min-h-11']}
+							>{m.dashboard_waiting_join_action()}</a
+						>
+					</li>
+				{/if}
+			</ul>
+		{/if}
+	</section>
 
 	<!-- (b) in the mockup, first here: the questions are the point, the bars are context. -->
 	<section class="mt-8" aria-labelledby="next">

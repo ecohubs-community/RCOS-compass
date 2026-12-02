@@ -282,7 +282,7 @@ export function score(facts: SectionFacts, inputs: OrderingInputs, view: Standar
 		severity: make(
 			severityValue,
 			weights.severity,
-			owned > 1 ? `it answers ${owned} clauses of the standard` : null
+			owned > 1 ? `it answers ${owned} required clauses of the standard` : null
 		),
 		risk: make(riskValue, weights.risk, raises > 0 ? riskBecause(raises) : null),
 		attention: make(attentionValue, weights.attention, attentionBecause || null)

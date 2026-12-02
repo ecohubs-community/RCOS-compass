@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, inArray, isNull, or } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, or } from 'drizzle-orm';
 import { error } from '@sveltejs/kit';
 import { requirePermission, requireWritableCommunity, type Ctx } from '../auth/guard.js';
 import { getDb, type Db } from '../db/index.js';
@@ -25,7 +25,14 @@ import { activeStandardView, sectionOf } from './completeness.js';
 import { guideFor, requirementFor, type Guide, type Requirement } from './requirement.js';
 import { mentionedSeqs } from '../markdown.js';
 import { namesToMentions, type MentionMember } from '../../shared/mentions.js';
-import { discussionParticipants, mentionedMembers, notify, notifyReply } from './notifications.js';
+import {
+	activeMemberships,
+	discussionParticipants,
+	mentionedMembers,
+	notify,
+	notifyProposal,
+	notifyReply
+} from './notifications.js';
 import { indexDiscussion } from './search.js';
 import { registerTenantService } from './registry.js';
 
@@ -399,6 +406,41 @@ export function listDiscussionSummaries(ctx: Ctx, options: { db?: Db } = {}): Di
 			.map((row) => row.discussionId)
 	);
 
+	/**
+	 * A version nobody has answered yet waits on everybody: there is no round to
+	 * be eligible for, and any member's answer opens one. The dashboard says so
+	 * (`services/dashboard.ts`), and the two must not disagree about the same
+	 * thread.
+	 */
+	const tabled = threads.filter(
+		(thread) =>
+			thread.currentProposalPostId !== null &&
+			(thread.status === 'open' || thread.status === 'in_vote')
+	);
+	if (tabled.length > 0) {
+		const ids = tabled.map((thread) => thread.currentProposalPostId!);
+		const withRound = new Set(
+			db
+				.select({ id: consentRound.proposalPostId })
+				.from(consentRound)
+				.where(inArray(consentRound.proposalPostId, ids))
+				.all()
+				.map((row) => row.id)
+		);
+		const frozen = new Set(
+			db
+				.select({ id: post.id })
+				.from(post)
+				.where(and(inArray(post.id, ids), isNotNull(post.frozenDecisionId)))
+				.all()
+				.map((row) => row.id)
+		);
+		for (const thread of tabled) {
+			const current = thread.currentProposalPostId!;
+			if (!withRound.has(current) && !frozen.has(current)) waiting.add(thread.id);
+		}
+	}
+
 	return threads.map((thread) => ({
 		id: thread.id,
 		title: thread.title,
@@ -764,10 +806,15 @@ export function restoreMessage(
 /**
  * Who a new post tells, written in the post's own transaction.
  *
- * Anyone it mentions hears that, and nothing else about this post. Everyone
- * else who has written in the thread hears of a reply — collapsed — or of a
- * proposal, which is its own kind, because a new text on the table is not one
- * more message.
+ * Anyone it mentions hears that, and nothing else about this post. A reply is
+ * told to everyone else who has written in the thread — collapsed. A proposal
+ * is told to every current member, by email as well, because a version on the
+ * table asks each of them for a response (`openspec/changes/members-come-back`
+ * D1). It used to reach only the thread's participants, and everyone else heard
+ * nothing until somebody's response opened the round — in a new thread, that
+ * was nobody. The round that opens on a first response no longer notifies, and
+ * versions posted while a member has not looked yet collapse into one notice
+ * (`notifyProposal`), so a member gets at most one email per version.
  */
 function tellThread(db: Db, ctx: Ctx, found: Discussion, written: Post): void {
 	const mentioned = mentionedMembers(db, ctx, mentionedSeqs(written.body));
@@ -781,21 +828,16 @@ function tellThread(db: Db, ctx: Ctx, found: Discussion, written: Post): void {
 	});
 
 	const told = new Set(mentioned);
-	const participants = discussionParticipants(db, ctx.community.id, found.id).filter(
-		(id) => !told.has(id)
-	);
 	if (written.kind === 'proposal') {
-		// The people who have written in this thread, not everyone: a notification
-		// everybody gets is a notification nobody reads.
-		notify(db, ctx, {
-			kind: 'proposal.posted',
-			subjectType: 'discussion',
-			subjectId: found.id,
-			summary: found.title,
-			params: { title: found.title },
-			recipients: participants
+		notifyProposal(db, ctx, {
+			discussionId: found.id,
+			title: found.title,
+			recipients: activeMemberships(db, ctx.community.id).filter((id) => !told.has(id))
 		});
 	} else {
+		const participants = discussionParticipants(db, ctx.community.id, found.id).filter(
+			(id) => !told.has(id)
+		);
 		notifyReply(db, ctx, { discussionId: found.id, title: found.title, recipients: participants });
 	}
 }
