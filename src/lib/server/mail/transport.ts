@@ -43,15 +43,26 @@ export function memoryTransport(): MailTransport & { sent: Message[] } {
 	};
 }
 
+/**
+ * The refusal of a server with no `SMTP_URL`. Its own class so a background
+ * job can tell it from a mail server that is down: retrying a server that is
+ * down may work in a minute, and retrying this cannot work until an operator
+ * sets the variable and restarts.
+ */
+export class MailNotConfiguredError extends Error {
+	constructor(subject: string) {
+		super(
+			`No mail transport configured, so "${subject}" cannot be sent. ` +
+				'Set SMTP_URL — invitations and digests depend on it.'
+		);
+		this.name = 'MailNotConfiguredError';
+	}
+}
+
 /** Refuses to send, loudly, rather than pretending. Default when SMTP is unset. */
 export const unconfiguredTransport: MailTransport = {
 	id: 'unconfigured',
 	send(message) {
-		return Promise.reject(
-			new Error(
-				`No mail transport configured, so "${message.subject}" cannot be sent. ` +
-					'Set SMTP_URL — invitations and digests depend on it.'
-			)
-		);
+		return Promise.reject(new MailNotConfiguredError(message.subject));
 	}
 };

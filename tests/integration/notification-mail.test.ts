@@ -1,7 +1,8 @@
 import { eq } from 'drizzle-orm';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Ctx } from '../../src/lib/server/auth/guard.js';
 import { fixedClock } from '../../src/lib/server/clock.js';
+import { resetConfigForTests } from '../../src/lib/server/config.js';
 import { setDbForTests, type Db } from '../../src/lib/server/db/index.js';
 import { job } from '../../src/lib/server/db/schema/jobs.js';
 import { notification } from '../../src/lib/server/db/schema/notifications.js';
@@ -141,6 +142,30 @@ describe('a role change', () => {
 		).toEqual(['notification.membership.role_changed']);
 	});
 
+	it('records a server with no mail configured once, and does not retry it', async () => {
+		// No SMTP_URL: the transport refuses. Retrying cannot help before a
+		// restart, and five attempts per member per proposal kept the one worker
+		// busy while document extractions waited.
+		vi.stubEnv('SMTP_URL', '');
+		resetConfigForTests();
+		resetMailTransportForTests();
+		setMemberRole(ana, marco.membership.id, 'steward');
+
+		try {
+			expect(await deliver()).toEqual(['unconfigured']);
+		} finally {
+			vi.unstubAllEnvs();
+			resetConfigForTests();
+		}
+		expect(
+			db
+				.select()
+				.from(mailFailure)
+				.all()
+				.map((row) => row.kind)
+		).toEqual(['notification.membership.role_changed']);
+	});
+
 	it('sends nothing while the community is suspended', async () => {
 		setMemberRole(ana, marco.membership.id, 'steward');
 		db.update(community)
@@ -197,13 +222,19 @@ describe('what an email may say', () => {
 		);
 		getVotingProvider().openRound(ana, { proposalPostId: proposal.id, closesAt: null }, { db });
 
-		expect(await deliver()).toEqual(['sent']);
-		const [sent] = mail.sent;
-		expect(sent!.subject).toBe('A consent round is open in Valle Verde');
-		expect(sent!.url).toBe(`${APP}/c/valle-verde/discussions/${thread.id}`);
-		for (const secret of ['A title nobody outside should read', 'A proposal nobody outside']) {
-			expect(sent!.subject).not.toContain(secret);
-			expect(sent!.text).not.toContain(secret);
+		// Two mails for Marco: the proposal when it was posted, and the round a
+		// steward opened on purpose.
+		expect(await deliver()).toEqual(['sent', 'sent']);
+		expect(mail.sent.map((sent) => sent.subject).sort()).toEqual([
+			'A consent round is open in Valle Verde',
+			'A new proposal in Valle Verde'
+		]);
+		for (const sent of mail.sent) {
+			expect(sent.url).toBe(`${APP}/c/valle-verde/discussions/${thread.id}`);
+			for (const secret of ['A title nobody outside should read', 'A proposal nobody outside']) {
+				expect(sent.subject).not.toContain(secret);
+				expect(sent.text).not.toContain(secret);
+			}
 		}
 	});
 });

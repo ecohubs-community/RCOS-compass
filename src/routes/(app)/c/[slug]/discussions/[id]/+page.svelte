@@ -10,6 +10,7 @@
 	import Markdown from '#lib/components/ui/Markdown.svelte';
 	import MentionField from '#lib/components/discussions/MentionField.svelte';
 	import ProposalCard from './_components/ProposalCard.svelte';
+	import UnresolvedMentions from './_components/UnresolvedMentions.svelte';
 	import { setThreadContext } from './_components/thread-context';
 	import { ANSWER, ANSWERS, answerOf, type Answer } from './_components/answers';
 	import ThreadEntry from './_components/ThreadEntry.svelte';
@@ -43,6 +44,12 @@
 	});
 	setMentionLabels(() => data.mentions.labels);
 	const slug = $derived(data.community.slug);
+	/** The three types the register records, in the order RCOS gives them. */
+	const DECISION_TYPES = [
+		{ value: 'constitutional', label: m.freeze_type_constitutional },
+		{ value: 'strategic', label: m.freeze_type_strategic },
+		{ value: 'operational', label: m.freeze_type_operational }
+	] as const;
 	const errorFor = (step: string) => (form?.step === step ? form.error : undefined);
 
 	/**
@@ -277,14 +284,22 @@
 			<input type="hidden" name="proposalPostId" value={proposal.id} />
 			<TextField id="title" name="title" label="Title" value={data.thread.title} required />
 
-			<fieldset class="flex flex-wrap gap-3">
-				<legend class="text-fg mb-1 font-medium">Decision type</legend>
-				{#each ['constitutional', 'strategic', 'operational'] as type (type)}
+			<fieldset class="flex flex-wrap gap-x-3">
+				<legend class="text-fg mb-1 font-medium">{m.freeze_type_legend()}</legend>
+				{#each DECISION_TYPES as type (type.value)}
 					<label class="flex min-h-11 items-center gap-2">
-						<input type="radio" name="type" value={type} checked={type === 'operational'} />
-						<span>{type}</span>
+						<input
+							type="radio"
+							name="type"
+							value={type.value}
+							checked={type.value === data.freezeType}
+						/>
+						<span>{type.label()}</span>
 					</label>
 				{/each}
+				{#if data.freezeType === 'constitutional'}
+					<p class="text-fg-muted text-meta w-full">{m.freeze_type_layer0_note()}</p>
+				{/if}
 			</fieldset>
 
 			<div class="grid gap-3 sm:grid-cols-2">
@@ -936,6 +951,7 @@
 						</section>
 					{:else}
 						<Markdown blocks={data.proposal.body} />
+						<UnresolvedMentions names={data.proposal.unmentioned} />
 					{/if}
 
 					{#if data.previousVersion !== null && !data.comparison}

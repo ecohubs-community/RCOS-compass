@@ -7,7 +7,7 @@ import { definition } from '../../src/lib/server/db/schema/definitions.js';
 import { decisionClause } from '../../src/lib/server/db/schema/decisions.js';
 import { discussion } from '../../src/lib/server/db/schema/discussions.js';
 import { communityStandard } from '../../src/lib/server/db/schema/tenancy.js';
-import { freeze } from '../../src/lib/server/services/decisions.js';
+import { suggestedDecisionType, freeze } from '../../src/lib/server/services/decisions.js';
 import {
 	addProposal,
 	getDiscussion,
@@ -346,6 +346,31 @@ describe('the RCOS text a thread shows', () => {
 			'exit-protocol.suspension',
 			SEPARATION
 		]);
+	});
+
+	it('suggests a constitutional freeze for a Layer 0 section, operational otherwise', () => {
+		// openspec/changes/members-come-back, specs/decisions: RCOS §8.1.4.
+		const purpose = openDiscussion(
+			ctx,
+			{
+				title: 'Purpose',
+				about: { kind: 'section', sectionKey: 'purpose-charter.primary-purpose' }
+			},
+			{ db }
+		);
+		const leaving = openDiscussion(
+			ctx,
+			{ title: 'Leaving', about: { kind: 'section', sectionKey: VOLUNTARY, clauseKey: '3.6.1' } },
+			{ db }
+		);
+		const purposeLayer = threadRequirement(ctx, purpose, { db })!.layer;
+		const leavingLayer = threadRequirement(ctx, leaving, { db })!.layer;
+
+		expect(purposeLayer).toBe(0);
+		expect(suggestedDecisionType(purposeLayer)).toBe('constitutional');
+		expect(leavingLayer).toBeGreaterThan(0);
+		expect(suggestedDecisionType(leavingLayer)).toBe('operational');
+		expect(suggestedDecisionType(null)).toBe('operational');
 	});
 
 	it('is nothing for a thread about nothing in the standard', () => {

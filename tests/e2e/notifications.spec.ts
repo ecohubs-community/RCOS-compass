@@ -6,7 +6,11 @@ import { freezeOnOpenThread, seed, seedWithProposal, signIn, visit } from './sup
  * A member's notifications. UI spec §4.11; `openspec/changes/notifications-page`.
  */
 
-/** The owner records a decision, which tells the member. Returns the member's page. */
+/**
+ * The owner posts a proposal and records a decision, which tells the member of
+ * both: a proposal is told to every member (`openspec/changes/members-come-back`).
+ * Returns the member's page.
+ */
 async function memberToldOfADecision(page: Page, browser: Browser) {
 	const fixture = await seedWithProposal(page);
 	await freezeOnOpenThread(page);
@@ -19,6 +23,7 @@ async function memberToldOfADecision(page: Page, browser: Browser) {
 }
 
 const decisionItem = (page: Page) => page.getByRole('button', { name: /recorded:/ });
+const proposalItem = (page: Page) => page.getByRole('button', { name: /A new proposal in/ });
 
 test.describe('notifications', () => {
 	test('loading the page marks nothing, and opening one goes to it and reads it', async ({
@@ -39,7 +44,8 @@ test.describe('notifications', () => {
 
 		await visit(member, `/c/${slug}/notifications`);
 		await expect(decisionItem(member)).not.toHaveAccessibleName(/^Unread: /);
-		await expect(member.getByRole('button', { name: 'Mark all as read' })).toHaveCount(0);
+		// Opening one reads that one, not its neighbours.
+		await expect(proposalItem(member)).toHaveAccessibleName(/^Unread: /);
 		await context.close();
 	});
 
@@ -102,14 +108,15 @@ test.describe('the bell', () => {
 
 		await visit(member, `/c/${slug}`);
 		const popover = member.getByRole('dialog', { name: 'Notifications' });
-		await bell(member, 'Notifications, 1 unread').click();
+		// The proposal, and the decision that adopted it.
+		await bell(member, 'Notifications, 2 unread').click();
 		await expect(popover).toBeVisible();
 
 		await popover.getByRole('button', { name: /recorded:/ }).click();
 		await expect(member).toHaveURL(/\/d\/DEC-/);
-		await expect(bell(member, 'Notifications, none unread')).toBeVisible();
+		await expect(bell(member, 'Notifications, 1 unread')).toBeVisible();
 
-		await bell(member, 'Notifications, none unread').click();
+		await bell(member, 'Notifications, 1 unread').click();
 		await popover.getByRole('link', { name: 'See all' }).click();
 		await expect(member).toHaveURL(new RegExp(`/c/${slug}/notifications$`));
 		await expect(popover).toBeHidden();
@@ -121,7 +128,7 @@ test.describe('the bell', () => {
 		const { member, context, slug } = await memberToldOfADecision(page, browser);
 
 		await visit(member, `/c/${slug}/notifications`);
-		await expect(bell(member, 'Notifications, 1 unread')).toBeVisible();
+		await expect(bell(member, 'Notifications, 2 unread')).toBeVisible();
 		await member.getByRole('button', { name: 'Mark all as read' }).click();
 		await expect(bell(member, 'Notifications, none unread')).toBeVisible();
 		await context.close();
@@ -140,7 +147,7 @@ test.describe('the bell', () => {
 		]) {
 			await member.setViewportSize(size);
 			await visit(member, `/c/${slug}`);
-			await bell(member, 'Notifications, 1 unread').click();
+			await bell(member, 'Notifications, 2 unread').click();
 			await expect(member.getByRole('dialog', { name: 'Notifications' })).toBeVisible();
 			const results = await new AxeBuilder({ page: member })
 				.withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
@@ -194,7 +201,8 @@ test.describe('mentions', () => {
 		const member = await context.newPage();
 		await signIn(member, fixture.member.email, fixture.member.password);
 		await visit(member, `/c/${fixture.slug}`);
-		await member.getByRole('button', { name: 'Notifications, 1 unread' }).click();
+		// The proposal she was told of when it was posted, and the mention.
+		await member.getByRole('button', { name: 'Notifications, 2 unread' }).click();
 		await expect(
 			member.getByRole('dialog', { name: 'Notifications' }).getByRole('button', {
 				name: /Ana Restrepo mentioned you in/

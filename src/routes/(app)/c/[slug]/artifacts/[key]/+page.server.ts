@@ -2,6 +2,8 @@ import { fail } from '@sveltejs/kit';
 import { ctxCan } from '#lib/server/auth/guard.ts';
 import { getDb } from '#lib/server/db/index.ts';
 import { artifactDetail } from '#lib/server/services/artifacts.ts';
+import { parseMarkdown } from '#lib/server/markdown.ts';
+import { mentionDirectory } from '#lib/server/services/discussions.ts';
 import { publishArtifact, withdrawArtifact } from '#lib/server/services/publishing.ts';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -14,8 +16,17 @@ import type { Actions, PageServerLoad } from './$types';
  */
 export const load: PageServerLoad = ({ locals, params }) => {
 	const ctx = locals.ctx!;
+	const artifact = artifactDetail(ctx, params.key, { db: getDb() });
 	return {
-		artifact: artifactDetail(ctx, params.key, { db: getDb() }),
+		artifact,
+		/** The adopted words, parsed here so the page never renders markup it was handed. */
+		text: artifact.text.map((section) => ({ ...section, body: parseMarkdown(section.body!) })),
+		/** Names for `@M-0042` in those words — as the thread they came from shows them. */
+		mentionLabels: mentionDirectory(
+			ctx,
+			artifact.text.map((section) => section.body!),
+			{ db: getDb() }
+		).labels,
 		can: { publish: ctxCan(ctx, 'artifact.publish'), discuss: ctxCan(ctx, 'discussion.create') }
 	};
 };

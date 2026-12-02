@@ -5,6 +5,8 @@
 	import { useTime } from '#lib/time/use-time.ts';
 	import StatusChip from '#lib/components/ui/StatusChip.svelte';
 	import CitedClauses from '#lib/components/ui/CitedClauses.svelte';
+	import Markdown from '#lib/components/ui/Markdown.svelte';
+	import { setMentionLabels } from '#lib/components/ui/mentions.ts';
 	import IconWorld from '~icons/tabler/world';
 	import IconWorldOff from '~icons/tabler/world-off';
 
@@ -12,6 +14,7 @@
 	const slug = $derived(data.community.slug);
 	const a = $derived(data.artifact);
 	const time = useTime();
+	setMentionLabels(() => data.mentionLabels);
 
 	/**
 	 * Only the sections the community writes are segments: a Ratification Record
@@ -153,6 +156,38 @@
 							</li>
 						{/each}
 					</ul>
+				</section>
+			{/if}
+
+			{#if data.text.length > 0}
+				<!--
+					What the community decided, in its words — the page used to say which
+					definition answers each section and never what it says.
+				-->
+				<section class="mt-8" aria-labelledby="text">
+					<h2 id="text" class="text-section font-medium">{m.artifact_text_heading()}</h2>
+					<div class="mt-3 flex flex-col gap-6">
+						{#each data.text as section (section.key)}
+							<article class="border-border border-l-2 pl-4">
+								<h3 class="text-fg font-medium">{section.title}</h3>
+								<p class="text-fg-muted text-meta mt-0.5">
+									{#if section.adopted?.decisionRef}
+										<a
+											href={links.decision(slug, section.adopted.decisionRef)}
+											class="underline underline-offset-2"
+											data-tabular>{section.adopted.decisionRef}</a
+										>
+										·
+									{/if}
+									{#if section.adopted}{time.date(section.adopted.adoptedAt)}{/if}
+									{#if section.provisional}
+										<StatusChip modifier="provisional" />
+									{/if}
+								</p>
+								<Markdown blocks={section.body} class="mt-2 font-serif leading-relaxed" />
+							</article>
+						{/each}
+					</div>
 				</section>
 			{/if}
 		</div>

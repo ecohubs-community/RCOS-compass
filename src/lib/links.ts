@@ -46,6 +46,9 @@ export const links = {
 	},
 	discussion: (slug: string, id: string) =>
 		resolve('/(app)/c/[slug]/discussions/[id]', { slug, id }),
+	/** The discussion with its freeze sheet open — "Record decision" from the dashboard. */
+	freeze: (slug: string, id: string) =>
+		`${resolve('/(app)/c/[slug]/discussions/[id]', { slug, id })}?freeze=1`,
 	definition: (slug: string, id: string) =>
 		resolve('/(app)/c/[slug]/definitions/[id]', { slug, id }),
 	documents: (slug: string) => resolve('/(app)/c/[slug]/documents', { slug }),

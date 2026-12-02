@@ -23,7 +23,10 @@ test.describe('the artifacts a community owes', () => {
 
 		// A day-one community has started nothing, and the page says so in words
 		// rather than leaving twenty-two rows to be read for it.
-		await expect(page.getByText(/of 22 complete/)).toBeVisible();
+		// The headline counts required artifacts, as the sidebar does; the optional
+		// one is said apart and never in the total.
+		await expect(page.getByText(/0 of 21 required complete/)).toBeVisible();
+		await expect(page.getByText(/plus 1 optional/)).toBeVisible();
 		await expect(page.getByText(/required, not started/)).toBeVisible();
 		await expect(list.getByText('Not started').first()).toBeVisible();
 	});

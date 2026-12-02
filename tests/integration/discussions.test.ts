@@ -742,8 +742,19 @@ describe('a discussion summary says what a row has to say', () => {
 
 		const [row] = listDiscussionSummaries(ctx, { db });
 		expect(row!.inVote).toBe(false);
-		expect(row!.waitingOnMe).toBe(false);
+		// v2 has no round yet, so it waits on everybody — Lena included, whose
+		// answer was to v1 (`openspec/changes/members-come-back`).
+		expect(row!.waitingOnMe).toBe(true);
+		expect(listDiscussionSummaries(memberCtx, { db })[0]!.waitingOnMe).toBe(true);
 		expect(row!.version).toBe(2);
+	});
+
+	it('waits on everybody while nobody has answered the version on the table', () => {
+		const opened = open('Exit');
+		addProposal(ctx, { discussionId: opened.id, body: 'Members may leave.' }, { db });
+
+		expect(listDiscussionSummaries(ctx, { db })[0]!.waitingOnMe).toBe(true);
+		expect(listDiscussionSummaries(memberCtx, { db })[0]!.waitingOnMe).toBe(true);
 	});
 
 	it('stops waiting when the deadline has gone, without writing to say so', () => {

@@ -3,6 +3,7 @@
 	import Button from '#lib/components/ui/Button.svelte';
 	import Markdown from '#lib/components/ui/Markdown.svelte';
 	import MentionField from '#lib/components/discussions/MentionField.svelte';
+	import UnresolvedMentions from './UnresolvedMentions.svelte';
 	import type { PageData } from '../$types';
 	import { threadContext } from './thread-context';
 
@@ -68,6 +69,7 @@
 	{/if}
 {:else}
 	<Markdown blocks={entry.body} class="mt-1" />
+	<UnresolvedMentions names={entry.unmentioned} />
 {/if}
 
 {#if !editing && (replyHref || own)}

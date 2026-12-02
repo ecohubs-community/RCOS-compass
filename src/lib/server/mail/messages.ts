@@ -128,6 +128,7 @@ const ROLE_MAIL: Record<
 
 /** The notification kinds that are also sent as an email straight away, and removal. */
 export type ImmediateMail =
+	| { kind: 'proposal.posted' }
 	| { kind: 'consent.opened' }
 	| { kind: 'consent.closing'; when: string }
 	| { kind: 'membership.role_changed'; role: 'steward' | 'member' }
@@ -160,6 +161,11 @@ export function notificationMessage(input: {
 	const mail = input.mail;
 	const [subject, line] = (() => {
 		switch (mail.kind) {
+			case 'proposal.posted':
+				return [
+					m.mail_proposal_posted_subject({ community }, options),
+					m.mail_proposal_posted_body({ community }, options)
+				];
 			case 'consent.opened':
 				return [
 					m.mail_consent_opened_subject({ community }, options),

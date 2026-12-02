@@ -1,9 +1,9 @@
 {
-	"total": 211,
+	"total": 209,
 	"files": [
 		{
 			"path": "src/routes/(app)/c/[slug]/discussions/[id]/+page.svelte",
-			"count": 34
+			"count": 32
 		},
 		{
 			"path": "src/routes/(app)/c/[slug]/decisions/+page.svelte",

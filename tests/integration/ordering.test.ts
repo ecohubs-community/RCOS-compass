@@ -431,6 +431,23 @@ describe('the reason cannot drift from the position', () => {
 		}
 	});
 
+	it('counts the required clauses it names, never the list beside it', () => {
+		// A section owning required clauses and others too: its references list
+		// every one it owns, so a reason saying "answers 3 clauses" next to four
+		// references read as a miscount (`openspec/changes/members-come-back`).
+		const items = path(ana, { db, limit: 200 });
+		const mixed = items.find((item) => {
+			const required = view.countableClauses().filter((c) => c.owner === item.sectionKey).length;
+			return required > 1 && item.cites.filter((c) => c.owned).length > required;
+		});
+		expect(mixed, 'the standard has a section owning more than its required clauses').toBeDefined();
+
+		const required = view.countableClauses().filter((c) => c.owner === mixed!.sectionKey).length;
+		expect(mixed!.contributions.severity.because).toBe(
+			`it answers ${required} required clauses of the standard`
+		);
+	});
+
 	it('leads with the biggest mover', () => {
 		setRiskProfile(ana, { sharedMoney: true }, { db });
 		const item = path(ana, { db }).find(

@@ -65,6 +65,27 @@ describe('the polling worker', () => {
 	});
 });
 
+describe('a backlog', () => {
+	it('drains without waiting the interval between full batches', async () => {
+		for (let i = 0; i < 25; i += 1) enqueue(db, clock, { kind: 'tick' });
+		let ran = 0;
+		// Waiting the interval between batches, 25 jobs in fives take four
+		// seconds; draining takes milliseconds.
+		const worker = startWorker(
+			db,
+			{ tick: { run: () => void (ran += 1) } },
+			{ clock, intervalMs: 1_000, batchSize: 5 }
+		);
+
+		try {
+			await new Promise((resolve) => setTimeout(resolve, 200));
+			expect(ran).toBe(25);
+		} finally {
+			await worker.stop();
+		}
+	});
+});
+
 describe('housekeeping re-arms itself', () => {
 	it('enqueues the next prune so cleanup does not stop after boot', async () => {
 		enqueue(db, clock, { kind: 'prune-rate-limits' });

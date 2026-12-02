@@ -6,7 +6,13 @@ import { user, type User } from '../db/schema/auth.js';
 import { notification } from '../db/schema/notifications.js';
 import { community, membership } from '../db/schema/tenancy.js';
 import { localeOf } from '../locale.js';
-import { getMailTransport, notificationMessage, type ImmediateMail } from '../mail/index.js';
+import {
+	getMailTransport,
+	MailNotConfiguredError,
+	notificationMessage,
+	type ImmediateMail,
+	type Message
+} from '../mail/index.js';
 import { notificationTarget } from '../services/notification-subjects.js';
 import { targetHref } from '../../notifications/href.js';
 import { links } from '../../links.js';
@@ -35,7 +41,14 @@ export type NotificationMailPayload =
 	 */
 	| { removal: { membershipId: string; communityName: string } };
 
-export type MailOutcome = 'sent' | 'skipped';
+/**
+ * `unconfigured`: refused because the server has no `SMTP_URL`. Recorded for
+ * the status page by the transport, and not retried — five attempts at a
+ * transport that cannot exist until a restart only kept the one worker busy
+ * while extractions waited behind them, and a proposal now emails every member
+ * (`openspec/changes/members-come-back`).
+ */
+export type MailOutcome = 'sent' | 'skipped' | 'unconfigured';
 
 const ROLES = new Set<'steward' | 'member'>(['steward', 'member']);
 
@@ -75,7 +88,7 @@ export async function runNotificationMail(
 	});
 	if (!mail) return 'skipped';
 
-	await getMailTransport().send({
+	return deliver({
 		...notificationMessage({
 			to: person.email,
 			mail,
@@ -88,7 +101,17 @@ export async function runNotificationMail(
 		communityId: home.id,
 		ref: seat.id
 	});
-	return 'sent';
+}
+
+/** Send, and say so — or say the server has no mail, which no retry will change. */
+async function deliver(message: Message): Promise<MailOutcome> {
+	try {
+		await getMailTransport().send(message);
+		return 'sent';
+	} catch (problem) {
+		if (problem instanceof MailNotConfiguredError) return 'unconfigured';
+		throw problem;
+	}
 }
 
 async function sendRemoval(
@@ -106,7 +129,7 @@ async function sendRemoval(
 	// Email off still means off; a suspended community still says goodbye.
 	if (!found || !found.membership.emailEnabled || !reachable(found.user)) return 'skipped';
 
-	await getMailTransport().send({
+	return deliver({
 		...notificationMessage({
 			to: found.user.email,
 			mail: { kind: 'removal' },
@@ -120,7 +143,6 @@ async function sendRemoval(
 		communityId: found.community.id,
 		ref: found.membership.id
 	});
-	return 'sent';
 }
 
 /** What an immediate kind says by email, or null for a kind that waits for the digest. */
@@ -130,6 +152,7 @@ function immediateMail(
 	reader: { timeZone: string; locale: string }
 ): ImmediateMail | null {
 	switch (kind) {
+		case 'proposal.posted':
 		case 'consent.opened':
 			return { kind };
 		case 'consent.closing': {

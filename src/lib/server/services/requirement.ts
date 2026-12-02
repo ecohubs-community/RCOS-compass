@@ -37,6 +37,8 @@ export type Requirement = {
 	sectionKey: string;
 	title: string;
 	artifactTitle: string | null;
+	/** The layer of the artifact this section belongs to; null for one with none. */
+	layer: number | null;
 	/** Owned first, then referenced; each in the standard's order. */
 	clauses: RequirementClause[];
 	whyItMatters: string | null;
@@ -141,6 +143,7 @@ export function requirementFor(
 		sectionKey,
 		title: localised.title,
 		artifactTitle: artifact ? view.localise(artifact.i18n, locale).value.title : null,
+		layer: artifact?.layer ?? null,
 		clauses,
 		whyItMatters: localised.whyItMatters,
 		whatToDefine: localised.whatToDefine,
