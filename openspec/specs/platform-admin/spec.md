@@ -65,3 +65,24 @@ logged, and deletion MUST be recoverable for a grace period.
 #### Scenario: Every admin action is recorded
 - **WHEN** any admin action changes state
 - **THEN** an audit event records the actor, address, IP, target and change
+
+### Requirement: An operator can create the first admin accounts from the server
+
+`pnpm admin:create` MUST create an account, with its address verified and no
+password, for every address in `ADMIN_EMAILS` that has none, and MUST leave
+every existing account unchanged. It MUST refuse to run without `DATABASE_URL`
+or with an empty `ADMIN_EMAILS`. It is the only way an account is made without
+an invitation or a join link, and it runs only from the server's shell: sign-up
+stays closed to everyone else.
+
+#### Scenario: A new instance
+- **WHEN** an operator runs `pnpm admin:create` on a database nobody has opened, with two addresses in `ADMIN_EMAILS`
+- **THEN** both have a verified account and can sign in with a sign-in link
+
+#### Scenario: Run again
+- **WHEN** it runs again after a third address is added
+- **THEN** only the third is created, and the first two are untouched
+
+#### Scenario: Nothing to do
+- **WHEN** `ADMIN_EMAILS` is empty
+- **THEN** it refuses and creates nothing

@@ -124,6 +124,16 @@ variable, rather than start wrong (`src/lib/server/config.ts`).
 Everything else (AI provider, upload and rate limits, log level) has a default;
 `.env.example` lists and explains every variable.
 
+**The first admin.** Accounts come only from invitations, so a new instance has
+no way in until you run, from the application root with the same environment:
+
+```bash
+pnpm admin:create   # one verified account per ADMIN_EMAILS address that has none
+```
+
+Then sign in at `/sign-in` with a sign-in link and enrol two-factor; `/admin`
+answers 404 until both are done. Safe to run again after adding an address.
+
 **On the Plesk side, check:** that Node 24 is offered; that the app runs as
 **one** process — the job worker and the hourly sweep live inside it, so a pool
 of several processes, or one that is stopped when idle, breaks background work;
