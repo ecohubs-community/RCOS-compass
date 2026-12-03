@@ -1,5 +1,9 @@
 <script lang="ts">
+	import { page } from '$app/state';
+
 	let { children } = $props();
+	// The sign-in page carries the logo itself; the name above it would repeat it.
+	const showName = $derived(page.route.id !== '/(account)/sign-in');
 </script>
 
 <!--
@@ -9,7 +13,9 @@
 -->
 <div class="flex min-h-screen items-start justify-center px-4 py-12 sm:py-20">
 	<div class="w-full max-w-md">
-		<p class="text-fg-muted text-meta mb-6 tracking-wide uppercase">RCOS Compass</p>
+		{#if showName}
+			<p class="text-fg-muted text-meta mb-6 tracking-wide uppercase">RCOS Compass</p>
+		{/if}
 		{@render children()}
 	</div>
 </div>
