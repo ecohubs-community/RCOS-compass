@@ -151,12 +151,56 @@ test.describe('the path a community can argue with', () => {
 		await page.getByRole('button', { name: 'The riskiest gaps for us' }).click();
 		await expect(page.getByText('Order updated')).toBeVisible();
 
-		// A preset is the same setting the settings screen edits, so the numbers
-		// are visible there rather than being a second hidden opinion.
+		// A preset is the same setting the settings screen edits, so it shows
+		// there as the one in use, as levels, and as the numbers underneath.
 		await visit(page, `/c/${fixture.slug}/settings/path`);
-		await expect(page.getByLabel('What you told us about yourselves')).toHaveValue('60');
+		const risky = page.locator('form[action="?/preset"] > div', {
+			hasText: 'The riskiest gaps for us'
+		});
+		await expect(risky.getByText('In use')).toBeVisible();
+		await expect(
+			page
+				.getByRole('group', { name: 'What you told us about yourselves' })
+				.getByRole('radio', { name: /^High/ })
+		).toBeChecked();
+
+		const advanced = page.locator('details');
+		await advanced.getByText('Advanced: the four numbers').click();
+		await expect(advanced.getByLabel('What you told us about yourselves')).toHaveValue('60');
 		// And it left the structural order alone, which is the promise on the tin.
-		await expect(page.getByLabel('Answer what unblocks other things first')).toHaveValue('250');
+		await expect(advanced.getByLabel('Answer what unblocks other things first')).toHaveValue('250');
+	});
+
+	test('turns one reason down by name, and leaves the numbers it did not name', async ({
+		page
+	}) => {
+		test.slow();
+		const fixture = await seed(page);
+		await signIn(page, fixture.email, fixture.password);
+		await visit(page, `/c/${fixture.slug}/settings/path`);
+
+		// The radio is visually hidden behind its label, which is what a person taps.
+		await page
+			.getByRole('group', { name: 'What is already going on' })
+			.locator('label', { hasText: 'Off' })
+			.click();
+		await page.getByRole('button', { name: 'Save', exact: true }).click();
+		await expect(page.getByText('Saved. The list below has re-sorted.')).toBeVisible();
+
+		await visit(page, `/c/${fixture.slug}/settings/path`);
+		await expect(
+			page
+				.getByRole('group', { name: 'What is already going on' })
+				.getByRole('radio', { name: /^Off/ })
+		).toBeChecked();
+		// Nothing matches a starting point any more, and the screen says so.
+		await expect(page.getByText('you have your own mix')).toBeVisible();
+
+		const advanced = page.locator('details');
+		await advanced.getByText('Advanced: the four numbers').click();
+		await expect(advanced.getByLabel('What is already going on')).toHaveValue('0');
+		await expect(advanced.getByLabel('What you told us about yourselves')).toHaveValue('10');
+		await expect(advanced.getByLabel('Answer what unblocks other things first')).toHaveValue('250');
 	});
 
 	test('shows the weights, says what each is doing, and keeps the ones you did not touch', async ({
@@ -167,18 +211,25 @@ test.describe('the path a community can argue with', () => {
 		await signIn(page, fixture.email, fixture.password);
 		await visit(page, `/c/${fixture.slug}/settings/path`);
 
-		await expect(page.getByText('These are the strengths Compass ships with')).toBeVisible();
+		await expect(page.getByText('These are the settings Compass ships with')).toBeVisible();
+
+		// The numbers are there, behind Advanced, for whoever wants them.
+		const advanced = page.locator('details');
+		await advanced.getByText('Advanced: the four numbers').click();
 
 		const weights = {
-			dependency: page.getByLabel('Answer what unblocks other things first'),
-			severity: page.getByLabel('How much of the standard one answer settles'),
-			risk: page.getByLabel('What you told us about yourselves'),
-			attention: page.getByLabel('What is already going on')
+			dependency: advanced.getByLabel('Answer what unblocks other things first'),
+			severity: advanced.getByLabel('How much of the standard one answer settles'),
+			risk: advanced.getByLabel('What you told us about yourselves'),
+			attention: advanced.getByLabel('What is already going on')
 		};
 
 		await weights.dependency.fill('50');
-		await page.getByRole('button', { name: 'Save' }).click();
-		await expect(page.getByText('These are the strengths Compass ships with')).toBeHidden();
+		await page.getByRole('button', { name: 'Save numbers' }).click();
+		await expect(page.getByText('These are the settings Compass ships with')).toBeHidden();
+		// 50 against 10 lets a question jump the ones it depends on, and the
+		// screen says so rather than leaving a steward to find out on the Path.
+		await expect(page.getByText('a question can come before one it depends on')).toBeVisible();
 
 		/**
 		 * The regression this test exists for.
@@ -195,8 +246,9 @@ test.describe('the path a community can argue with', () => {
 		await expect(weights.attention).not.toHaveValue('');
 
 		await weights.severity.fill('12');
-		await page.getByRole('button', { name: 'Save' }).click();
+		await page.getByRole('button', { name: 'Save numbers' }).click();
 
+		// Advanced opens by itself while its numbers are what is wrong.
 		await visit(page, `/c/${fixture.slug}/settings/path`);
 		await expect(weights.dependency).toHaveValue('50');
 		await expect(weights.severity).toHaveValue('12');

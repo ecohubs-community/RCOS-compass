@@ -6,6 +6,7 @@ import { changeLog } from '../../src/lib/server/db/schema/decisions.js';
 import { DEFAULT_WEIGHTS } from '../../src/lib/server/db/schema/path.js';
 import { communityStandard } from '../../src/lib/server/db/schema/tenancy.js';
 import {
+	applyPreset,
 	clearOverride,
 	discardPrivateOrder,
 	placeOverride,
@@ -13,9 +14,11 @@ import {
 	privateOrderCount,
 	publishPrivateOrder,
 	releasePrivate,
+	setStrengths,
 	setWeights,
 	weightsHistory
 } from '../../src/lib/server/services/ordering.js';
+import { orderingSettings } from '../../src/lib/server/services/ordering-settings.js';
 import { path } from '../../src/lib/server/services/path.js';
 import { setRiskProfile } from '../../src/lib/server/services/risk-profile.js';
 import { createTestDb } from '../support/db.js';
@@ -138,6 +141,91 @@ describe('changing the weights is a governance act', () => {
 		const theirs = keys(otherCommunity);
 		setWeights(ana, { ...DEFAULT_WEIGHTS, risk: 200, severity: 200 }, { db });
 		expect(keys(otherCommunity)).toEqual(theirs);
+	});
+});
+
+describe('the settings screen speaks in starting points and levels', () => {
+	const active = () => weightsHistory(ana, { db }).find((row) => row.active)!;
+
+	it('marks the starting point in use, and reads it back as levels', () => {
+		applyPreset(ana, 'risky', { db });
+
+		const settings = orderingSettings(ana, { db });
+		expect(settings.preset).toBe('risky');
+		expect(settings.levels).toEqual({ risk: 'high', attention: 'normal' });
+	});
+
+	it('refuses a starting point that does not exist', () => {
+		expect(catchRefusal(() => applyPreset(ana, 'everything', { db }))?.status).toBe(400);
+		expect(weightsHistory(ana, { db })).toHaveLength(0);
+	});
+
+	it('refuses a starting point from a member', () => {
+		expect(catchRefusal(() => applyPreset(lena, 'risky', { db }))?.status).toBe(403);
+	});
+
+	it('turns one reason off and leaves the other three alone', () => {
+		setStrengths(ana, { risk: 'normal', attention: 'off' }, { db });
+
+		const row = active();
+		expect(row.attention).toBe(0);
+		expect([row.dependency, row.severity, row.risk]).toEqual([
+			DEFAULT_WEIGHTS.dependency,
+			DEFAULT_WEIGHTS.severity,
+			DEFAULT_WEIGHTS.risk
+		]);
+	});
+
+	it('keeps a number set by hand when the levels are saved', () => {
+		// The numeric form once zeroed weights nobody had touched (250/10/10/8
+		// became 50/12/0/0). Saving the levels must not do the same to a custom one.
+		setWeights(ana, { ...DEFAULT_WEIGHTS, risk: 37 }, { db });
+		expect(orderingSettings(ana, { db }).levels.risk).toBe('custom');
+
+		setStrengths({ ...ana, now: () => LATER }, { risk: 'custom', attention: 'high' }, { db });
+
+		expect(active().risk).toBe(37);
+		expect(active().attention).toBe(60);
+	});
+
+	it('records nothing when nothing changed', () => {
+		expect(setStrengths(ana, { risk: 'normal', attention: 'normal' }, { db })).toBeNull();
+		expect(weightsHistory(ana, { db })).toHaveLength(0);
+		expect(db.select().from(changeLog).all()).toHaveLength(0);
+	});
+
+	it('is refused for a member', () => {
+		expect(
+			catchRefusal(() => setStrengths(lena, { risk: 'high', attention: 'normal' }, { db }))?.status
+		).toBe(403);
+		expect(weightsHistory(ana, { db })).toHaveLength(0);
+	});
+
+	it('refuses a level that is not one', () => {
+		expect(
+			catchRefusal(() => setStrengths(ana, { risk: '1000', attention: 'normal' }, { db }))?.status
+		).toBe(400);
+		expect(weightsHistory(ana, { db })).toHaveLength(0);
+	});
+
+	it('warns when the numbers let a question jump the ones it depends on', () => {
+		expect(orderingSettings(ana, { db }).structure?.ok).toBe(true);
+
+		setWeights(ana, { ...DEFAULT_WEIGHTS, dependency: 50 }, { db });
+
+		const { structure } = orderingSettings(ana, { db });
+		expect(structure?.ok).toBe(false);
+		// Computed from the loaded standard, and it is exactly the boundary.
+		const minimum = structure!.minimumDependency;
+		setWeights(ana, { ...DEFAULT_WEIGHTS, dependency: minimum }, { db });
+		expect(orderingSettings(ana, { db }).structure?.ok).toBe(true);
+		setWeights(ana, { ...DEFAULT_WEIGHTS, dependency: minimum - 1 }, { db });
+		expect(orderingSettings(ana, { db }).structure?.ok).toBe(false);
+	});
+
+	it('only ever reads its own community', () => {
+		applyPreset(ana, 'going', { db });
+		expect(orderingSettings(otherCommunity, { db }).preset).toBe('unblock');
 	});
 });
 

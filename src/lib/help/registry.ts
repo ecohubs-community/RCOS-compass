@@ -206,6 +206,16 @@ export const HELP: Record<string, HelpEntry> = {
 		what: 'A rule your community made that the standard never asked for — quiet hours, guests, kitchen duty.',
 		why: 'It carries the same weight for you as anything else, and it moves no compliance number in either direction.'
 	},
+	path_order: {
+		title: 'Path order',
+		what: 'The order Compass suggests for your open questions, so you can work through them from the top.',
+		why: 'A question always comes after the ones it depends on; these settings only change what pulls a question up within that.'
+	},
+	path_weight: {
+		title: 'Ordering number',
+		what: 'The most points one reason can add to a question’s place on the Path. Questions are sorted by their total.',
+		why: 'Only how the numbers compare matters: 250 next to 10 means the first reason counts 25 times as much.'
+	},
 	normativity: {
 		title: 'MUST, SHOULD, MAY',
 		what: 'How strongly the standard requires a clause: MUST is required for compliance, SHOULD is recommended, MAY is optional.',
