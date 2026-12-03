@@ -141,11 +141,34 @@ and that `/healthz` answers once it is up. Migrations run on every start.
 
 **The data directory is the instance.** It holds the database and the uploaded
 documents, and backing up one without the other is a broken restore.
-`pnpm snapshot` / `pnpm restore` take and restore both together (they run from a
-full checkout — they need the dev dependencies — pointed at the same
-`DATABASE_URL` and `UPLOAD_DIR`). Scheduling them, getting copies off the
-machine, and rehearsing a restore on the real host are deferred until close to
-the first deployment; `docs/14-pilot-preflight.md` §2 is the checklist.
+`pnpm snapshot` / `pnpm restore` take and restore both together, pointed at the
+same `DATABASE_URL` and `UPLOAD_DIR`. On Node 24 `node scripts/snapshot.mjs` and
+`node scripts/restore.mjs` also run from a pruned production install — Node
+strips the types of the one module they import — so the server needs no dev
+dependencies for either. `docs/14-pilot-preflight.md` §2 is the checklist.
+
+**Backups on Plesk.** [`scripts/plesk-snapshot.sh`](scripts/plesk-snapshot.sh)
+takes a snapshot, refuses to keep one SQLite reports damaged, packs it into one
+`compass-<time>.tar.gz` beside the data directory and keeps the newest fourteen.
+Install it as `/usr/local/sbin/compass-snapshot` and run it from root's crontab
+half an hour before Plesk's scheduled backup, with `MAILTO` set — it prints
+nothing unless it fails:
+
+```cron
+MAILTO="ops@example.org"
+30 23 * * * /usr/local/sbin/compass-snapshot
+```
+
+Plesk's own scheduled backup then carries those archives, consistent, to its
+remote storage — which is what gets them off the machine. A copy of the live
+database file taken mid-write is not a backup; the archive is. Turn on the
+backup's password protection, and keep that password and `BETTER_AUTH_SECRET`
+somewhere that is not this server.
+
+To restore: stop the application, unpack an archive into an empty directory,
+run `node scripts/restore.mjs <that directory>` from the application root as the
+application's user with the production `DATABASE_URL` and `UPLOAD_DIR`, and
+start it again. The script refuses while anything has the database open.
 
 **PDF in exports (optional).** An export bundle includes a printable PDF only
 when the `playwright` package and a Chromium are present at runtime; without
