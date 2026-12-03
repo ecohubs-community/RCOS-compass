@@ -561,6 +561,12 @@ const LINE = {
 const handCard = (page: Page, number: number) =>
 	page.getByRole('region', { name: `Map ¶${number} to a clause` }).filter({ visible: true });
 
+/** The hand-map card once it holds several passages (`multi-passage-evidence`). */
+const gatherCard = (page: Page, count: number) =>
+	page
+		.getByRole('region', { name: `Map these ${count} passages to one clause` })
+		.filter({ visible: true });
+
 async function openCouncil(page: Page, query = '') {
 	const path = test.info().outputPath('council.pdf');
 	await councilPdf(path);
@@ -575,7 +581,10 @@ async function openCouncil(page: Page, query = '') {
 	return { workspace, view };
 }
 
-async function submitClause(page: Page, card: ReturnType<typeof handCard>) {
+async function submitClause(
+	page: Page,
+	card: ReturnType<typeof handCard> | ReturnType<typeof gatherCard>
+) {
 	await card.getByLabel('Clause').fill('3.6.2');
 	await page.keyboard.press('Escape');
 	await card.getByRole('button', { name: 'Map to this clause' }).click();
@@ -635,7 +644,7 @@ test.describe('mapping by hand from the original view', () => {
 		expect(Math.abs((await middleOf(pending)) - third)).toBeLessThan(8);
 	});
 
-	test('a click selects a whole paragraph in place; headings, and selections across paragraphs, are not mapped', async ({
+	test('a click selects a whole paragraph in place; headings are not mapped; a selection across paragraphs offers both', async ({
 		page
 	}) => {
 		test.slow();
@@ -661,10 +670,50 @@ test.describe('mapping by hand from the original view', () => {
 			{ line: LINE.a3, words: 'records its reasons' },
 			{ line: LINE.b1, words: 'Quiet hours' }
 		);
-		await expect(
-			page.getByText('That selection runs across two paragraphs.').filter({ visible: true })
-		).toBeVisible();
-		await expect(card).not.toContainText('Only the words you selected');
+		const both = gatherCard(page, 2);
+		await expect(both).toContainText('p. 1, ¶1');
+		await expect(both).toContainText('records its reasons.');
+		await expect(both).toContainText('p. 1, ¶2');
+		await expect(both).toContainText('Quiet hours');
+		await expect(both).not.toContainText('In a dispute');
+		// The end of ¶1's third line and the start of ¶2's first.
+		await expect(view.locator('[data-pending-line]')).toHaveCount(2);
+	});
+
+	test('a selection across a page break becomes one claim over both paragraphs', async ({
+		page
+	}) => {
+		test.slow();
+		test.skip(!wide(page), 'the original is the default at 1024px and wider');
+		const { view } = await openCouncil(page);
+		const guests = 'Guests are welcome for a week, and longer stays go to the assembly.';
+
+		await view.locator('[data-page-slot="3"]').scrollIntoViewIfNeeded();
+		await expect(view.locator('.textLayer span', { hasText: guests })).toHaveCount(1, {
+			timeout: 20_000
+		});
+		await expect(view.locator('.textLayer span', { hasText: LINE.page3 })).toHaveCount(1, {
+			timeout: 20_000
+		});
+		await selectInOriginal(
+			page,
+			{ line: guests, words: 'longer stays go to the assembly.' },
+			{ line: LINE.page3, words: 'Pets are agreed' }
+		);
+
+		const both = gatherCard(page, 2);
+		await expect(both).toContainText('p. 2, ¶1');
+		await expect(both).toContainText('longer stays go to the assembly.');
+		await expect(both).toContainText('p. 3, ¶1');
+		await expect(both).toContainText('Pets are agreed');
+		expect(page.url()).not.toContain('assembly');
+
+		await submitClause(page, both);
+		const cards = page.locator('article[data-passage-card]').filter({ visible: true });
+		await expect(cards).toHaveCount(1);
+		await expect(cards).toContainText('p. 2, ¶1 + p. 3, ¶1');
+		// Each half is highlighted on its own page.
+		await expect(view.locator('[data-highlight]')).toHaveCount(2);
 	});
 
 	test('a selection made without a pointer, on a page other than the one in the URL, settles into the card', async ({
@@ -689,7 +738,7 @@ test.describe('mapping by hand from the original view', () => {
 		await expect(slot).toBeInViewport();
 	});
 
-	test('the text view stores the occurrence selected, and refuses a selection across paragraphs', async ({
+	test('the text view stores the occurrence selected, and offers a selection across paragraphs as both', async ({
 		page
 	}) => {
 		test.slow();
@@ -726,9 +775,10 @@ test.describe('mapping by hand from the original view', () => {
 			);
 
 		await select('records its reasons', 'Quiet hours');
-		await expect(
-			page.getByText('That selection runs across two paragraphs.').filter({ visible: true })
-		).toBeVisible();
+		const both = gatherCard(page, 2);
+		await expect(both).toContainText('records its reasons.');
+		await expect(both).toContainText('Quiet hours');
+		await expect(both).not.toContainText('In a dispute');
 
 		// The last occurrence, on the paragraph's third line.
 		await select('the council decides', null);
@@ -743,5 +793,47 @@ test.describe('mapping by hand from the original view', () => {
 			originalView(page).locator('.textLayer span', { hasText: LINE.a3 })
 		);
 		expect(Math.abs((await middleOf(highlight)) - third)).toBeLessThan(8);
+	});
+});
+
+test.describe('gathering passages on a phone', () => {
+	test('a member at 375 pixels taps a paragraph, adds the next page-s, and maps both as one claim', async ({
+		page
+	}) => {
+		test.slow();
+		test.skip(wide(page), 'the queue is for narrower screens');
+		const path = test.info().outputPath('council.pdf');
+		await councilPdf(path);
+		const { slug, email, password } = await seed(page);
+		await signIn(page, email, password);
+		const workspace = await uploaded(page, slug, path, 'council.pdf');
+		await visit(page, `${workspace}?view=page&page=2`);
+		await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+
+		await page.getByRole('link', { name: 'Select ¶1' }).filter({ visible: true }).click();
+		const one = handCard(page, 1);
+		await expect(one).toContainText('otherwise the whole paragraph is mapped');
+		const add = one.getByRole('button', { name: 'Add a passage' });
+		expect((await add.boundingBox())!.height, 'a touch target').toBeGreaterThanOrEqual(44);
+		await add.click();
+		await expect(one.getByRole('status')).toContainText('Select words or tap a paragraph');
+
+		await page.getByRole('link', { name: 'Page 3', exact: true }).filter({ visible: true }).click();
+		await page.getByRole('link', { name: 'Select ¶1' }).filter({ visible: true }).click();
+		const both = gatherCard(page, 2);
+		await expect(both).toContainText('p. 2, ¶1');
+		await expect(both).toContainText('p. 3, ¶1');
+		const remove = both.getByRole('button', { name: 'Remove ¶1 from this mapping' }).first();
+		expect((await remove.boundingBox())!.height, 'a touch target').toBeGreaterThanOrEqual(44);
+
+		await submitClause(page, both);
+		await page.getByRole('link', { name: '← Back to the queue' }).click();
+		await expect(page.getByText('1 of 1 done')).toBeVisible();
+		// One claim, both halves' words.
+		await expect(
+			page
+				.getByText(/longer stays go to the assembly\.\s+Pets are agreed/)
+				.filter({ visible: true })
+		).toBeVisible();
 	});
 });

@@ -95,3 +95,62 @@ describe('finding the selected words in a passage', () => {
 		expect(slice(spaced, findExcerpt(spaced, 'line and'))).toBe('line\n\nand');
 	});
 });
+
+/**
+ * A selection that runs from one paragraph into another, reported once per
+ * paragraph with the whole selection's words. `multi-passage-evidence`, design
+ * decision 3.
+ */
+describe('a selection that runs across paragraphs', () => {
+	const foot =
+		'Members meet monthly. A member who wishes to leave gives sixty days notice, and the';
+	const top = 'community settles their share of the commons within the following season.';
+	// What the browser hands over for a drag from "A member" on page 2 to
+	// "commons" on page 3 in the original view: a line break, the running footer
+	// and the next page's number between the halves.
+	const dragged =
+		'A member who wishes to leave gives sixty\ndays notice, and the\nBylaws 2019 — 2\ncommunity settles their share of the commons';
+
+	it('takes the first paragraph from where the selection began to its end', () => {
+		expect(slice(foot, findExcerpt(foot, dragged, 22, 'toEnd'))).toBe(
+			'A member who wishes to leave gives sixty days notice, and the'
+		);
+	});
+
+	it('takes the last paragraph from its start to where the selection ended, past the footer', () => {
+		expect(slice(top, findExcerpt(top, dragged, null, 'fromStart'))).toBe(
+			'community settles their share of the commons'
+		);
+	});
+
+	it('takes a paragraph in between whole', () => {
+		expect(findExcerpt('Quorum is half.', dragged, null, 'all')).toEqual({ start: 0, end: 15 });
+	});
+
+	it('skips the ¶ link the text view puts in the selection', () => {
+		const inText = 'sixty days notice, and the\n¶3\ncommunity settles their share';
+		expect(slice(top, findExcerpt(top, inText, null, 'fromStart'))).toBe(
+			'community settles their share'
+		);
+	});
+
+	it('finds the first paragraph-s share even when the selection began on a word it repeats', () => {
+		const repeats = 'the notice is the notice, and the';
+		// The selection began at the second "the notice".
+		expect(slice(repeats, findExcerpt(repeats, 'the notice, and the community', 17, 'toEnd'))).toBe(
+			'the notice, and the'
+		);
+	});
+
+	it('finds nothing when the paragraph does not end the way the selection runs on', () => {
+		expect(findExcerpt(foot, 'Members meet monthly.', 0, 'toEnd')).toBeNull();
+		expect(findExcerpt(top, 'nothing like it', null, 'fromStart')).toBeNull();
+	});
+
+	it('rejoins a word the page break hyphenated', () => {
+		const ends = 'The commons are held in regen-';
+		expect(slice(ends, findExcerpt(ends, 'held in regen-\nerative trust', 15, 'toEnd'))).toBe(
+			'held in regen-'
+		);
+	});
+});

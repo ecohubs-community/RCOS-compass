@@ -1,6 +1,6 @@
 <script lang="ts" module>
 	import type { Highlight } from './PdfPage.svelte';
-	import type { SelectedWords } from '#lib/shared/excerpt.ts';
+	import { MAX_PARTS, type SelectedWords } from '#lib/shared/excerpt.ts';
 	import type { ParagraphLines } from './geometry.js';
 
 	/** A highlight as the workspace sends it: its lines come from `paragraphs`. */
@@ -21,15 +21,19 @@
 		/** Whether to show the page strip — not at phone widths. */
 		thumbnails?: boolean;
 		onselect: (passageId: string) => void;
-		/** Words selected inside one paragraph. */
-		onexcerpt?: (selection: SelectedWords) => void;
-		/** A selection that runs from one paragraph into another. */
+		/**
+		 * Words selected: one entry per paragraph the selection touches, in the
+		 * document's order — across a page break too.
+		 */
+		onexcerpt?: (selections: SelectedWords[]) => void;
+		/** A selection across more paragraphs than one claim may hold. */
 		onselectionproblem?: () => void;
 		/**
-		 * What the hand-map card is about to map, drawn over the page while it is
-		 * open: the excerpt's lines, or the whole paragraph's when it is null.
+		 * What the hand-map card is about to map, drawn over the pages while it is
+		 * open: each part's excerpt lines, or its whole paragraph's when null.
 		 */
-		pending?: { passageId: string; excerpt: { start: number; end: number } | null } | null;
+		pending?:
+			readonly { passageId: string; excerpt: { start: number; end: number } | null }[] | null;
 		onready?: () => void;
 		onfail: () => void;
 		onpage?: (page: number, event: MouseEvent) => void;
@@ -263,14 +267,22 @@
 
 	const onPage = (number: number) => highlights.filter((item) => item.page === number);
 
-	/** The lines the hand-map card is about to map, on the page they are on. */
-	const pendingLines = $derived.by(() => {
-		if (!pending) return null;
-		const lines = boxes.get(pending.passageId);
-		const page = pageOf.get(pending.passageId);
-		if (!lines || page === undefined) return null;
-		return { page, lines: linesFor(lines, pending.excerpt ? [pending.excerpt] : null) };
-	});
+	/** The lines the hand-map card is about to map, by the page they are on. */
+	const pendingLines = $derived(
+		new Map(
+			[
+				...Map.groupBy(
+					(pending ?? []).flatMap((part) => {
+						const lines = boxes.get(part.passageId);
+						const page = pageOf.get(part.passageId);
+						if (!lines || page === undefined) return [];
+						return [{ page, lines: linesFor(lines, part.excerpt ? [part.excerpt] : null) }];
+					}),
+					(entry) => entry.page
+				)
+			].map(([page, entries]) => [page, entries.flatMap((entry) => entry.lines)] as const)
+		)
+	);
 
 	/**
 	 * The paragraph under a point on screen, if any: which page the point is on,
@@ -335,15 +347,29 @@
 		// Starting in a heading, a margin or a running header: nothing to map.
 		if (!start) return;
 		const end = locate(...middle(rects.at(-1)!));
-		if (end && end.passageId !== start.passageId) {
+		const near = nearOffset(start.line, start.user);
+		if (!end || end.passageId === start.passageId) {
+			onexcerpt?.([{ passageId: start.passageId, words, near, reach: 'within' }]);
+			return;
+		}
+		// Across paragraphs, and perhaps a page break: every paragraph from the
+		// first to the last, in the document's order, which `paragraphs` is in
+		// (`multi-passage-evidence`, design decision 3).
+		const order = paragraphs.map((paragraph) => paragraph.passageId);
+		const [from, to] = [order.indexOf(start.passageId), order.indexOf(end.passageId)];
+		if (from === -1 || to === -1 || to < from) return;
+		if (to - from + 1 > MAX_PARTS) {
 			onselectionproblem?.();
 			return;
 		}
-		onexcerpt?.({
-			passageId: start.passageId,
-			words,
-			near: nearOffset(start.line, start.user)
-		});
+		onexcerpt?.(
+			order.slice(from, to + 1).map((passageId, index, touched) => ({
+				passageId,
+				words,
+				near: index === 0 ? near : null,
+				reach: index === 0 ? 'toEnd' : index === touched.length - 1 ? 'fromStart' : 'all'
+			}))
+		);
 	}
 
 	let settle: ReturnType<typeof setTimeout> | undefined;
@@ -472,7 +498,7 @@
 								scale={fit(index)}
 								near={near.has(number)}
 								highlights={onPage(number)}
-								pending={pendingLines?.page === number ? pendingLines.lines : null}
+								pending={pendingLines.get(number) ?? null}
 								{selected}
 								{onselect}
 								onfail={fail}

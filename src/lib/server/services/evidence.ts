@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { and, eq, inArray, isNotNull, ne } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, ne } from 'drizzle-orm';
 import { error } from '@sveltejs/kit';
 import { requirePermission, requireWritableCommunity, type Ctx } from '../auth/guard.js';
 import { getDb, type Db } from '../db/index.js';
@@ -8,9 +8,13 @@ import {
 	definitionSource,
 	document,
 	evidence,
+	evidencePart,
 	passage,
-	type Evidence
+	type Evidence,
+	type EvidencePart
 } from '../db/schema/documents.js';
+import { MAX_PARTS } from '../../shared/excerpt.js';
+import { claimQuote, partsOf } from './evidence-parts.js';
 import { definition, definitionDraft } from '../db/schema/definitions.js';
 import { activeStandardView } from './completeness.js';
 import { getDefinition } from './definitions.js';
@@ -80,14 +84,41 @@ export function resolveClause(db: Db, ctx: Ctx, typed: string) {
 
 /**
  * A member maps a passage to a clause themselves — the path that makes the AI
- * optional, and the one the exit criteria run on.
- *
- * Upserted against the (passage, clause) pair: re-mapping something dismissed or
- * stale is re-confirming it, not filing a duplicate claim beside it.
+ * optional, and the one the exit criteria run on. The one-part case of
+ * `mapPassages`.
  */
 export function mapPassage(
 	ctx: Ctx,
 	input: { passageId: string; clause: string; excerpt?: { start: number; end: number } | null },
+	options: { db?: Db } = {}
+): Evidence {
+	return mapPassages(
+		ctx,
+		{ clause: input.clause, parts: [{ passageId: input.passageId, excerpt: input.excerpt }] },
+		options
+	);
+}
+
+export type PartInput = { passageId: string; excerpt?: { start: number; end: number } | null };
+
+/**
+ * A member maps one or several passages of a document to a clause, as one
+ * claim (`multi-passage-evidence`): a paragraph that breaks across a page, or a
+ * rule the document states in two places.
+ *
+ * Every part is checked on its own — in this community (404 otherwise, the
+ * answer a passage that does not exist gets), a paragraph, its excerpt inside
+ * its own text — and together: one document, no passage twice, at most
+ * `MAX_PARTS`. The parts are stored in the document's order whatever order they
+ * came in, so order is never something a member has to set.
+ *
+ * Upserted against the (first passage, clause) pair: re-mapping something
+ * dismissed or stale is re-confirming it, not filing a duplicate claim beside
+ * it — and the later parts become exactly the ones submitted.
+ */
+export function mapPassages(
+	ctx: Ctx,
+	input: { clause: string; parts: readonly PartInput[] },
 	options: { db?: Db } = {}
 ): Evidence {
 	requirePermission(ctx, 'mapping.confirm');
@@ -95,62 +126,108 @@ export function mapPassage(
 	const db = options.db ?? getDb();
 	const now = ctx.now();
 
-	const found = passageInCommunity(db, ctx, input.passageId);
+	if (input.parts.length === 0) error(400, 'Choose a paragraph to map.');
+	if (input.parts.length > MAX_PARTS) {
+		error(400, `At most ${MAX_PARTS} paragraphs can be mapped together. Map the rest separately.`);
+	}
+	if (new Set(input.parts.map((part) => part.passageId)).size !== input.parts.length) {
+		error(400, 'The same paragraph was chosen twice. Remove one and map again.');
+	}
+
+	const chosen = input.parts.map((part) => ({
+		row: passageInCommunity(db, ctx, part.passageId),
+		excerpt: part.excerpt ?? null
+	}));
+	if (chosen.some((part) => part.row.documentId !== chosen[0]!.row.documentId)) {
+		error(
+			400,
+			'Paragraphs from different documents cannot be one piece of evidence. Map them separately.'
+		);
+	}
 	// A heading names what the paragraphs under it are about; it answers no
 	// clause itself. Refused rather than hidden, so a crafted form cannot do it.
-	if (found.kind === 'heading') {
+	if (chosen.some((part) => part.row.kind === 'heading')) {
 		error(400, 'A heading is not mapped to a clause. Map the paragraph under it.');
 	}
 	const { standard, clause } = resolveClause(db, ctx, input.clause);
-	const excerpt = input.excerpt ?? null;
-	if (excerpt && !validExcerpt(excerpt, found.text)) {
+	if (chosen.some((part) => part.excerpt && !validExcerpt(part.excerpt, part.row.text))) {
 		error(
 			400,
 			'That selection is not part of this passage. Select words inside it, or map it whole.'
 		);
 	}
 
-	const id = newId();
-	db.insert(evidence)
-		.values({
-			id,
-			communityId: ctx.community.id,
-			passageId: found.id,
-			documentId: found.documentId,
-			quote: found.text,
-			excerptStart: excerpt?.start ?? null,
-			excerptEnd: excerpt?.end ?? null,
-			communityStandardId: standard.row.id,
-			clauseKey: clause.key,
-			state: 'confirmed',
-			confidence: null,
-			suggestedBy: 'human',
-			confirmedBy: ctx.user.id,
-			confirmedAt: new Date(now),
-			createdAt: new Date(now)
-		})
-		.onConflictDoUpdate({
-			target: [evidence.communityId, evidence.passageId, evidence.clauseKey],
-			set: {
+	const [first, ...rest] = chosen.toSorted(
+		(a, b) => a.row.page - b.row.page || a.row.ordinal - b.row.ordinal
+	);
+	const excerpt = first!.excerpt;
+
+	return db.transaction((tx) => {
+		tx.insert(evidence)
+			.values({
+				id: newId(),
+				communityId: ctx.community.id,
+				passageId: first!.row.id,
+				documentId: first!.row.documentId,
+				quote: first!.row.text,
+				excerptStart: excerpt?.start ?? null,
+				excerptEnd: excerpt?.end ?? null,
+				communityStandardId: standard.row.id,
+				clauseKey: clause.key,
 				state: 'confirmed',
+				confidence: null,
+				suggestedBy: 'human',
 				confirmedBy: ctx.user.id,
 				confirmedAt: new Date(now),
-				...(excerpt ? { excerptStart: excerpt.start, excerptEnd: excerpt.end } : {})
-			}
-		})
-		.run();
+				createdAt: new Date(now)
+			})
+			.onConflictDoUpdate({
+				target: [evidence.communityId, evidence.passageId, evidence.clauseKey],
+				set: {
+					state: 'confirmed',
+					confirmedBy: ctx.user.id,
+					confirmedAt: new Date(now),
+					...(excerpt ? { excerptStart: excerpt.start, excerptEnd: excerpt.end } : {})
+				}
+			})
+			.run();
 
-	return db
-		.select()
-		.from(evidence)
-		.where(
-			and(
-				eq(evidence.communityId, ctx.community.id),
-				eq(evidence.passageId, found.id),
-				eq(evidence.clauseKey, clause.key)
+		const claim = tx
+			.select()
+			.from(evidence)
+			.where(
+				and(
+					eq(evidence.communityId, ctx.community.id),
+					eq(evidence.passageId, first!.row.id),
+					eq(evidence.clauseKey, clause.key)
+				)
 			)
-		)
-		.get()!;
+			.get()!;
+		replaceParts(
+			tx as unknown as Db,
+			claim.id,
+			rest.map((part) => ({
+				passageId: part.row.id,
+				quote: part.row.text,
+				excerptStart: part.excerpt?.start ?? null,
+				excerptEnd: part.excerpt?.end ?? null
+			}))
+		);
+		return claim;
+	});
+}
+
+/** A claim's second and later parts become exactly these, in this order. */
+function replaceParts(
+	db: Db,
+	evidenceId: string,
+	parts: readonly Pick<EvidencePart, 'passageId' | 'quote' | 'excerptStart' | 'excerptEnd'>[]
+): void {
+	db.delete(evidencePart).where(eq(evidencePart.evidenceId, evidenceId)).run();
+	if (parts.length === 0) return;
+	db.insert(evidencePart)
+		.values(parts.map((part, index) => ({ ...part, evidenceId, ordinal: index + 2 })))
+		.run();
 }
 
 /** An excerpt range lies inside the passage it claims to be part of. */
@@ -223,7 +300,7 @@ export function changeClause(
 			.run();
 
 		reached(tx as unknown as Db, ctx.community.id, 'mapping.confirmed', ctx.now());
-		return tx
+		const corrected = tx
 			.select()
 			.from(evidence)
 			.where(
@@ -234,6 +311,13 @@ export function changeClause(
 				)
 			)
 			.get()!;
+		// The same words, answered with another clause: every part comes along.
+		replaceParts(
+			tx as unknown as Db,
+			corrected.id,
+			partsOf(tx as unknown as Db, [found.id]).get(found.id) ?? []
+		);
+		return corrected;
 	});
 }
 
@@ -265,9 +349,13 @@ export function dismissPassage(ctx: Ctx, passageId: string, options: { db?: Db }
 
 export type ReconfirmCandidate = {
 	evidenceId: string;
+	/** Where part 1's words are now. */
 	passageId: string;
+	/** Where each later part's words are now, in the claim's order. */
+	partPassageIds: string[];
 	clauseKey: string;
 	clauseRef: string;
+	/** Everything the claim quoted, every part joined. */
 	quote: string;
 	confirmedBy: string | null;
 	confirmedAt: number | null;
@@ -282,6 +370,11 @@ export type ReconfirmCandidate = {
  * again. Matched by the hash of the quote against the current passages' text
  * hashes, within the same document only; never automatic, because a claim
  * silently re-pointed is a claim nobody re-made.
+ *
+ * A claim over several passages is offered only when every part's words are a
+ * different current paragraph, still in the same order: one part changed, and
+ * the file no longer says what was claimed (`multi-passage-evidence`, design
+ * decision 6).
  */
 export function reconfirmCandidates(
 	ctx: Ctx,
@@ -308,15 +401,19 @@ export function reconfirmCandidates(
 		.all();
 	if (stale.length === 0) return [];
 
-	const byHash = new Map(
-		db
-			.select({ id: passage.id, textHash: passage.textHash })
-			.from(passage)
-			.where(and(eq(passage.documentId, documentId), eq(passage.kind, 'paragraph')))
-			.all()
-			.map((row) => [row.textHash, row.id])
-	);
+	const current = db
+		.select({ id: passage.id, textHash: passage.textHash })
+		.from(passage)
+		.where(and(eq(passage.documentId, documentId), eq(passage.kind, 'paragraph')))
+		.orderBy(asc(passage.page), asc(passage.ordinal))
+		.all();
+	const byHash = new Map(current.map((row) => [row.textHash, row.id]));
+	const position = new Map(current.map((row, index) => [row.id, index]));
 	const standard = activeStandardView(db, ctx);
+	const parts = partsOf(
+		db,
+		stale.map((row) => row.id)
+	);
 
 	// A pairing already confirmed on the current passage has been put back —
 	// by this act or by confirming a new scan's suggestion — and is not offered
@@ -337,8 +434,17 @@ export function reconfirmCandidates(
 	);
 
 	return stale.flatMap((row) => {
-		const passageId = byHash.get(sha256(row.quote));
-		if (!passageId) return [];
+		const later = parts.get(row.id) ?? [];
+		const found = [row.quote, ...later.map((part) => part.quote)].map((quote) =>
+			byHash.get(sha256(quote))
+		);
+		if (found.some((id) => id === undefined)) return [];
+		const ids = found as string[];
+		if (new Set(ids).size !== ids.length) return [];
+		if (ids.some((id, index) => index > 0 && position.get(id)! < position.get(ids[index - 1]!)!)) {
+			return [];
+		}
+		const [passageId, ...partPassageIds] = ids as [string, ...string[]];
 		const pairing = `${passageId}:${row.clauseKey}`;
 		if (settled.has(pairing)) return [];
 		settled.add(pairing);
@@ -346,9 +452,10 @@ export function reconfirmCandidates(
 			{
 				evidenceId: row.id,
 				passageId,
+				partPassageIds,
 				clauseKey: row.clauseKey,
 				clauseRef: standard?.view.clause(row.clauseKey)?.ref ?? row.clauseKey,
-				quote: row.quote,
+				quote: claimQuote(row, later),
 				confirmedBy: row.confirmedBy,
 				confirmedAt: row.confirmedAt?.getTime() ?? null
 			}
@@ -357,13 +464,14 @@ export function reconfirmCandidates(
 }
 
 /**
- * Put a stale claim back against the passage that still says the same thing.
+ * Put a stale claim back against the passages that still say the same thing.
  *
- * If that passage already has a row for the same clause — a scan after the
- * replacement suggested it again — that row is confirmed instead, and the stale
- * one stays stale: repointing it would collide with the unique pairing. Either
- * way a definition drafted from the old claim is pointed at the passage again,
- * so its provenance links to a page that exists.
+ * If the first of them already has a row for the same clause — a scan after the
+ * replacement suggested it again — that row is confirmed instead, and takes the
+ * claim's later parts; the stale one stays stale: repointing it would collide
+ * with the unique pairing. Either way a definition drafted from the old claim
+ * is pointed at the passage again, so its provenance links to a page that
+ * exists.
  */
 export function reconfirmStale(ctx: Ctx, evidenceId: string, options: { db?: Db } = {}): Evidence {
 	requirePermission(ctx, 'mapping.confirm');
@@ -381,6 +489,13 @@ export function reconfirmStale(ctx: Ctx, evidenceId: string, options: { db?: Db 
 	if (!candidate) {
 		error(409, 'The new file does not say this any more, so it cannot be re-confirmed as it was.');
 	}
+	const later = partsOf(db, [found.id]).get(found.id) ?? [];
+	const repointed = later.map((part, index) => ({
+		passageId: candidate.partPassageIds[index]!,
+		quote: part.quote,
+		excerptStart: part.excerptStart,
+		excerptEnd: part.excerptEnd
+	}));
 
 	return db.transaction((tx) => {
 		const existing = tx
@@ -414,6 +529,7 @@ export function reconfirmStale(ctx: Ctx, evidenceId: string, options: { db?: Db 
 				.run();
 			confirmedId = found.id;
 		}
+		replaceParts(tx as unknown as Db, confirmedId, repointed);
 
 		tx.update(definitionSource)
 			.set({ passageId: candidate.passageId, evidenceId: confirmedId })
@@ -566,6 +682,10 @@ export function turnIntoDefinition(
 		error(409, 'This evidence was mapped against a standard this community no longer uses.');
 	}
 
+	// Every part's words, joined back into text: a paragraph that broke across a
+	// page drafts as one paragraph.
+	const words = claimQuote(found, partsOf(db, [found.id]).get(found.id));
+
 	const clause = standard.view.clause(found.clauseKey);
 	if (!clause?.owner) {
 		error(409, 'That clause is not answered by a section, so there is nothing to define.');
@@ -626,7 +746,7 @@ export function turnIntoDefinition(
 			tx.insert(definitionDraft)
 				.values({
 					definitionId: id,
-					body: found.quote,
+					body: words,
 					plainLanguage: null,
 					type: null,
 					editToken: newEditToken(),
@@ -651,7 +771,7 @@ export function turnIntoDefinition(
 		db.transaction((tx) => {
 			tx.update(definitionDraft)
 				.set({
-					body: found.quote,
+					body: words,
 					editToken: newEditToken(),
 					updatedBy: ctx.user.id,
 					updatedAt: new Date(now)
@@ -673,7 +793,7 @@ export function turnIntoDefinition(
 		},
 		{ db }
 	);
-	addProposal(ctx, { discussionId: thread.id, body: found.quote }, { db });
+	addProposal(ctx, { discussionId: thread.id, body: words }, { db });
 	return { kind: 'proposal', discussionId: thread.id };
 }
 
@@ -716,6 +836,11 @@ registerTenantService({
 	name: 'evidence.map',
 	subject: 'passage',
 	call: (ctx, subjectId) => mapPassage(ctx, { passageId: subjectId, clause: '2.1.1' })
+});
+registerTenantService({
+	name: 'evidence.mapPassages',
+	subject: 'passage',
+	call: (ctx, subjectId) => mapPassages(ctx, { clause: '2.1.1', parts: [{ passageId: subjectId }] })
 });
 registerTenantService({
 	name: 'evidence.changeClause',
@@ -794,6 +919,6 @@ export function definitionOrigin(
 		filename: found.document.filename,
 		passageId: at?.id ?? null,
 		page: at?.page ?? null,
-		quote: found.claim.quote
+		quote: claimQuote(found.claim, partsOf(db, [found.claim.id]).get(found.claim.id))
 	};
 }

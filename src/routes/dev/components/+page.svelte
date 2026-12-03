@@ -197,6 +197,7 @@
 		reason: 'Says how much notice a leaving member gives, but not how their share is settled.',
 		suggestedBy: 'ai',
 		excerpt: null,
+		parts: [{ passageId: `passage-${id}`, page: 4, number: 2 }],
 		confirmer: null,
 		confirmedAt: null,
 		definable: true,
@@ -491,11 +492,39 @@
 				returnTo=""
 			/>
 			<HandMapCard
-				passageId="gallery-hand"
-				number={3}
-				excerpt={{ start: 0, end: 36, text: 'Any member wishing to depart shall give' }}
+				parts={[
+					{
+						passageId: 'gallery-hand',
+						page: 4,
+						number: 3,
+						excerpt: { start: 0, end: 36 },
+						text: 'Any member wishing to depart shall give'
+					}
+				]}
 				clauses={clauseOptions}
 				returnTo=""
+			/>
+			<HandMapCard
+				parts={[
+					{
+						passageId: 'gallery-hand-foot',
+						page: 4,
+						number: 6,
+						excerpt: null,
+						text: 'A member who wishes to leave gives the stewards sixty days notice, and the'
+					},
+					{
+						passageId: 'gallery-hand-top',
+						page: 5,
+						number: 1,
+						excerpt: { start: 0, end: 52 },
+						text: 'community settles their share of the commons within'
+					}
+				]}
+				clauses={clauseOptions}
+				returnTo=""
+				canGather
+				onremove={() => {}}
 			/>
 			<ClausePicker id="gallery-clause" options={clauseOptions} />
 			<ReconfirmBlock
@@ -615,7 +644,16 @@
 				paper={data.paper}
 				reconfirm={[]}
 				canMarkDone={false}
-				excerpt={null}
+				handParts={[]}
+				canGather={false}
+				adding={false}
+				gather={{
+					onadd: () => {},
+					oncanceladd: () => {},
+					onremove: () => {},
+					onmapped: () => {}
+				}}
+				onselectparagraph={() => {}}
 				onexcerpt={() => {}}
 				onselectionproblem={() => {}}
 				selectionProblem={false}

@@ -6,9 +6,9 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import IconCheck from '~icons/tabler/check';
 	import ClausePicker, { type ClauseOption } from './ClausePicker.svelte';
-	import HandMapCard from './HandMapCard.svelte';
-	import type { SelectedWords } from '#lib/shared/excerpt.ts';
-	import PaperView, { type Excerpt, type Paper } from './PaperView.svelte';
+	import HandMapCard, { type HandPart } from './HandMapCard.svelte';
+	import { MAX_PARTS, type SelectedWords } from '#lib/shared/excerpt.ts';
+	import PaperView, { type Paper } from './PaperView.svelte';
 	import ReconfirmBlock from './ReconfirmBlock.svelte';
 	import RequirementTip, { type Requirement } from './RequirementTip.svelte';
 	import type { Card } from './SuggestionCard.svelte';
@@ -53,10 +53,22 @@
 		}[];
 		canMarkDone: boolean;
 		scan: import('svelte').Snippet;
-		excerpt: Excerpt | null;
-		onexcerpt: (selection: SelectedWords) => void;
+		/** What the hand-map card would map; empty when there is nothing to offer. */
+		handParts: readonly HandPart[];
+		/** The page has JavaScript, so passages can be gathered across pages. */
+		canGather: boolean;
+		adding: boolean;
+		gather: {
+			onadd: () => void;
+			oncanceladd: () => void;
+			onremove: (passageId: string) => void;
+			onmapped: () => void;
+		};
+		/** A paragraph tapped in the page: selected, or added while adding. */
+		onselectparagraph: (passageId: string) => void;
+		onexcerpt: (selections: SelectedWords[]) => void;
 		onselectionproblem: () => void;
-		/** The last selection ran across two paragraphs; said above the card. */
+		/** The last selection ran across too many paragraphs; said above the card. */
 		selectionProblem: boolean;
 		/** A PDF's original page, rendered at this width; null for other formats. */
 		originalHref?: ((passageId: string, page: number) => string) | null;
@@ -78,7 +90,11 @@
 		reconfirm,
 		canMarkDone,
 		scan,
-		excerpt,
+		handParts,
+		canGather,
+		adding,
+		gather,
+		onselectparagraph,
 		onexcerpt,
 		onselectionproblem,
 		selectionProblem,
@@ -112,11 +128,6 @@
 		};
 
 	let tipOpen = $state(false);
-
-	const selectedParagraph = $derived(
-		seePage ? paper.passages.find((row) => row.id === passage && row.kind === 'paragraph') : null
-	);
-	const selectedHasClaims = $derived(cards.some((card) => card.passageId === passage));
 </script>
 
 <!--
@@ -161,21 +172,27 @@
 				anchorPrefix="queue-passage-"
 				passageHref={pageHref}
 				pageHref={(page) => at({ view: 'page', page: String(page) })}
-				onselect={(_id, href) => goto(href, { replace: true, reset: false })}
+				onselect={(passageId) => onselectparagraph(passageId)}
 				{onexcerpt}
 				{onselectionproblem}
 			/>
 		</div>
 		{#if selectionProblem}
-			<p role="status" class="text-fg-secondary text-meta">{m.workspace_select_one_paragraph()}</p>
+			<p role="status" class="text-fg-secondary text-meta">
+				{m.workspace_select_one_paragraph({ max: MAX_PARTS })}
+			</p>
 		{/if}
-		{#if selectedParagraph && !selectedHasClaims && can.map}
+		{#if handParts.length > 0 && can.map}
 			<HandMapCard
-				passageId={selectedParagraph.id}
-				number={selectedParagraph.number ?? 0}
-				excerpt={excerpt?.passageId === selectedParagraph.id ? excerpt : null}
+				parts={handParts}
 				{clauses}
-				returnTo={new URLSearchParams({ view: 'page', passage: selectedParagraph.id }).toString()}
+				returnTo={new URLSearchParams({
+					view: 'page',
+					passage: handParts[0]!.passageId
+				}).toString()}
+				{canGather}
+				{adding}
+				{...gather}
 			/>
 		{/if}
 	{:else if current}

@@ -1,5 +1,13 @@
 import { sql } from 'drizzle-orm';
-import { check, index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import {
+	check,
+	index,
+	integer,
+	primaryKey,
+	sqliteTable,
+	text,
+	uniqueIndex
+} from 'drizzle-orm/sqlite-core';
 import { user } from './auth.js';
 import { community, communityStandard } from './tenancy.js';
 import { definition } from './definitions.js';
@@ -240,6 +248,44 @@ export const evidence = sqliteTable(
 		)
 	]
 );
+
+/**
+ * The second and later passages of a claim that rests on several — a paragraph
+ * that breaks across a page, a rule the document states in two places.
+ *
+ * Part 1 is the `evidence` row's own `passage_id`, excerpt and quote, so every
+ * claim made before this table existed is a one-part claim as it stands
+ * (`multi-passage-evidence`, design decision 1). Parts are always one document's
+ * paragraphs, stored in the document's order: `ordinal` 2, 3, … after part 1.
+ * Each keeps its own quote, because re-confirming after a replaced file matches
+ * every part's words separately, and a passage that goes nulls here as it does
+ * on the claim — never repointed except by a member re-confirming.
+ */
+export const evidencePart = sqliteTable(
+	'evidence_part',
+	{
+		evidenceId: text('evidence_id')
+			.notNull()
+			.references(() => evidence.id, { onDelete: 'cascade' }),
+		ordinal: integer('ordinal').notNull(),
+		passageId: text('passage_id').references(() => passage.id, { onDelete: 'set null' }),
+		quote: text('quote').notNull(),
+		excerptStart: integer('excerpt_start'),
+		excerptEnd: integer('excerpt_end')
+	},
+	(table) => [
+		primaryKey({ columns: [table.evidenceId, table.ordinal] }),
+		index('evidence_part_passage_idx').on(table.passageId),
+		check('evidence_part_ordinal_ck', sql`${table.ordinal} >= 2`),
+		check(
+			'evidence_part_excerpt_ck',
+			sql`(${table.excerptStart} is null and ${table.excerptEnd} is null)
+				or (${table.excerptStart} is not null and ${table.excerptEnd} is not null and ${table.excerptStart} >= 0 and ${table.excerptStart} < ${table.excerptEnd})`
+		)
+	]
+);
+
+export type EvidencePart = typeof evidencePart.$inferSelect;
 
 /**
  * Where a definition's text came from, when it came from a document.
