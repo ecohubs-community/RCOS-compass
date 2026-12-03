@@ -1,6 +1,6 @@
 {
 	"name": "rcos-compass",
-	"version": "0.18.0",
+	"version": "0.19.0",
 	"private": true,
 	"license": "PolyForm-Noncommercial-1.0.0",
 	"type": "module",
@@ -24,6 +24,7 @@
 		"test:e2e": "playwright test",
 		"db:generate": "drizzle-kit generate",
 		"db:migrate": "node --env-file-if-exists=.env scripts/migrate.mjs",
+		"admin:create": "node --env-file-if-exists=.env scripts/create-admins.mjs",
 		"snapshot": "node --env-file-if-exists=.env --import tsx scripts/snapshot.mjs",
 		"restore": "node --env-file-if-exists=.env --import tsx scripts/restore.mjs",
 		"search:rebuild": "node --env-file-if-exists=.env --import tsx scripts/rebuild-search.ts",
