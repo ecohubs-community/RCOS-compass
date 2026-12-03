@@ -8,6 +8,8 @@
  * An entry is what it is and why it exists, in one sentence each. It is never an
  * apology for a confusing label — fix the label instead.
  */
+import * as m from '#lib/paraglide/messages.js';
+
 export type HelpEntry = {
 	title: string;
 	/** What it is. One sentence. */
@@ -16,7 +18,89 @@ export type HelpEntry = {
 	why: string;
 };
 
+/**
+ * An entry whose words live in the message registry, so it is translated like
+ * any other string (docs/02 §5a). Getters, not values: a value would be read
+ * once, at import, in whatever locale happened to be active then — the server
+ * renders for many people in many languages from one module.
+ *
+ * The older entries below are still English literals; moving them is its own
+ * piece of work. New entries go through here.
+ */
+function translated(title: () => string, what: () => string, why: () => string): HelpEntry {
+	return {
+		get title() {
+			return title();
+		},
+		get what() {
+			return what();
+		},
+		get why() {
+			return why();
+		}
+	};
+}
+
+/**
+ * The freeze form's fields: what to fill in (`what`) and what the field is for
+ * (`why`). `openspec/changes/discussion-panel-and-freeze-summary` D6.
+ */
+export const FREEZE_HELP = {
+	freeze_title: translated(
+		m.help_freeze_title_title,
+		m.help_freeze_title_what,
+		m.help_freeze_title_why
+	),
+	freeze_type: translated(
+		m.help_freeze_type_title,
+		m.help_freeze_type_what,
+		m.help_freeze_type_why
+	),
+	freeze_mechanism: translated(
+		m.help_freeze_mechanism_title,
+		m.help_freeze_mechanism_what,
+		m.help_freeze_mechanism_why
+	),
+	freeze_threshold: translated(
+		m.help_freeze_threshold_title,
+		m.help_freeze_threshold_what,
+		m.help_freeze_threshold_why
+	),
+	freeze_present: translated(
+		m.help_freeze_present_title,
+		m.help_freeze_present_what,
+		m.help_freeze_present_why
+	),
+	freeze_in_favour: translated(
+		m.help_freeze_in_favour_title,
+		m.help_freeze_in_favour_what,
+		m.help_freeze_in_favour_why
+	),
+	/**
+	 * The one with consequences. Written from `services/attribution.ts`: outward,
+	 * an attendee is named only when the community's `publish_names_policy` is
+	 * `named_with_consent` *and* that attendee consented; everyone else is a
+	 * count. The policy defaults to counts only.
+	 */
+	freeze_attendees: translated(
+		m.help_freeze_attendees_title,
+		m.help_freeze_attendees_what,
+		m.help_freeze_attendees_why
+	),
+	freeze_review: translated(
+		m.help_freeze_review_title,
+		m.help_freeze_review_what,
+		m.help_freeze_review_why
+	),
+	freeze_rationale: translated(
+		m.help_freeze_rationale_title,
+		m.help_freeze_rationale_what,
+		m.help_freeze_rationale_why
+	)
+} satisfies Record<string, HelpEntry>;
+
 export const HELP: Record<string, HelpEntry> = {
+	...FREEZE_HELP,
 	readiness: {
 		title: 'Readiness',
 		what: 'How many of the standard’s required clauses your community has answered, per layer and overall.',

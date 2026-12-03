@@ -91,6 +91,12 @@ export async function proposeOnOpenThread(page: Page, text: string) {
 export async function freezeOnOpenThread(page: Page, mechanism = 'consent') {
 	await page.getByRole('button', { name: /^Freeze v\d+$/ }).click();
 	const form = page.getByRole('dialog', { name: /^Freeze v\d+ into a decision$/ });
-	await form.getByLabel('Mechanism').fill(mechanism);
+	// What is already known shows as text first; a version with no round has no
+	// mechanism yet, so its fields are open from the start.
+	const field = form.getByLabel('Mechanism', { exact: true });
+	const edit = form.getByRole('button', { name: 'Edit', exact: true });
+	await expect(field.or(edit)).toBeVisible();
+	if (await edit.isVisible()) await edit.click();
+	await field.fill(mechanism);
 	await form.getByRole('button', { name: 'Record decision' }).click();
 }
