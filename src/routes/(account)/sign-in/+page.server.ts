@@ -9,7 +9,7 @@ import { getDb } from '#lib/server/db/index.ts';
 import { askedTarget } from '#lib/server/http/redirect-target.ts';
 import { recordAudit } from '#lib/server/services/audit.ts';
 import { landingFor } from '#lib/server/services/tenancy.ts';
-import { fieldErrors, signInSchema } from '#lib/shared/schemas/auth.ts';
+import { emailSchema, fieldErrors, signInSchema } from '#lib/shared/schemas/auth.ts';
 import * as m from '#lib/paraglide/messages.js';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -34,7 +34,35 @@ export const load: PageServerLoad = ({ locals, url }) => {
 };
 
 export const actions: Actions = {
-	default: async ({ request, cookies, url, getClientAddress }) => {
+	/**
+	 * A sign-in link instead of a password — the only way in for an account that
+	 * has none (`pnpm admin:create`, a member who never set one).
+	 *
+	 * The same answer whether or not the address has an account. The library
+	 * mails an unknown address too, and refuses when the link is followed
+	 * (`disableSignUp`), so neither the page nor the inbox tells a stranger who
+	 * has an account here.
+	 */
+	link: async ({ request }) => {
+		const form = await request.formData();
+		const asked = askedTarget(String(form.get('redirectTo') ?? '') || null);
+		const parsed = v.safeParse(emailSchema, form.get('email'));
+		if (!parsed.success) {
+			const errors: Record<string, string> = { email: parsed.issues[0].message };
+			return fail(400, { email: String(form.get('email') ?? ''), errors });
+		}
+		const email = parsed.output;
+		await getAuth()
+			.api.signInMagicLink({
+				headers: request.headers,
+				body: { email, callbackURL: asked ?? '/' }
+			})
+			// Any refusal reads the same from outside; the library has logged it.
+			.catch(() => undefined);
+		return { email, linkSent: true };
+	},
+
+	password: async ({ request, cookies, url, getClientAddress }) => {
 		const form = await request.formData();
 		const asked = askedTarget(String(form.get('redirectTo') ?? '') || null);
 
