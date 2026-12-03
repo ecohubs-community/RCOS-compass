@@ -160,3 +160,23 @@ and MUST still be limited to a path on this site.
 - **WHEN** a signed-in member of one community opens `/sign-in`
 - **THEN** they are taken to that community's dashboard
 
+
+### Requirement: A person can set or change their password
+
+The account page MUST let a signed-in person choose a password when their
+account has none, without asking for one, and MUST let them change an existing
+password only after entering the current one. Changing a password MUST sign out
+every other session of that account. A new password MUST be at least 12
+characters. Both acts MUST be recorded in the audit trail.
+
+#### Scenario: An account that signs in by link
+- **WHEN** a person whose account has no password chooses one on the account page
+- **THEN** they can sign in with it, and links keep working
+
+#### Scenario: A wrong current password
+- **WHEN** a person changes their password but enters the wrong current one
+- **THEN** nothing changes and they are told the current password is wrong
+
+#### Scenario: Other devices
+- **WHEN** a person changes their password
+- **THEN** every other session of their account ends
