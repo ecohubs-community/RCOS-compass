@@ -11,6 +11,7 @@ import { definitionStatus, type DerivedStatus } from '../../shared/definition-st
 import type { StandardView } from '../standard/index.js';
 import { activeStandardView, sectionOf } from './completeness.js';
 import { getDefinition } from './definitions.js';
+import { claimQuote, partsOf } from './evidence-parts.js';
 import { personLabel } from './person.js';
 import { compareRefs, questionFor } from './requirement.js';
 
@@ -289,7 +290,7 @@ export function evidenceForDefinition(
 	if (clauses.length === 0) return [];
 	const refOf = new Map(clauses.map((clause) => [clause.key, clause.ref]));
 
-	return db
+	const rows = db
 		.select()
 		.from(evidence)
 		.where(
@@ -303,10 +304,15 @@ export function evidenceForDefinition(
 				)
 			)
 		)
-		.all()
+		.all();
+	const parts = partsOf(
+		db,
+		rows.map((row) => row.id)
+	);
+	return rows
 		.map((row) => ({
 			id: row.id,
-			quote: row.quote,
+			quote: claimQuote(row, parts.get(row.id)),
 			documentId: row.documentId,
 			passageId: row.passageId,
 			clauseRef: refOf.get(row.clauseKey)!,

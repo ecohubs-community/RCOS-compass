@@ -35,8 +35,9 @@
 </script>
 
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import InlineText from '#lib/components/ui/InlineText.svelte';
-	import type { SelectedWords } from '#lib/shared/excerpt.ts';
+	import { MAX_PARTS, type SelectedWords } from '#lib/shared/excerpt.ts';
 	import * as m from '#lib/paraglide/messages.js';
 
 	/**
@@ -58,9 +59,12 @@
 		/** Anchors are `{prefix}{id}`; the queue uses its own so two views never share an id. */
 		anchorPrefix?: string;
 		onselect?: (passageId: string, href: string) => void;
-		/** Words selected inside one paragraph. */
-		onexcerpt?: (selection: SelectedWords) => void;
-		/** A selection that runs from one paragraph into another. */
+		/**
+		 * Words selected: one entry per paragraph the selection touches, in
+		 * order, each saying how much of it the selection covers.
+		 */
+		onexcerpt?: (selections: SelectedWords[]) => void;
+		/** A selection across more paragraphs than one claim may hold. */
 		onselectionproblem?: () => void;
 	};
 
@@ -85,44 +89,94 @@
 	}
 
 	/**
-	 * Words selected inside one paragraph, reported with roughly where they begin
-	 * in it. The page matches them to the passage's stored text
+	 * Words selected, reported with roughly where they begin in the paragraph
+	 * they start in. The page matches them to the passages' stored text
 	 * (`#lib/shared/excerpt.ts`), so what the server stores is what the document
 	 * says, whatever the rendering did with it — and the occurrence stored is the
 	 * one selected, not the first.
+	 *
+	 * A selection that runs on into the next paragraphs is every one of them, in
+	 * order (`multi-passage-evidence`, design decision 3): the first from where
+	 * it began, the last up to where it ended, any between whole. Headings are
+	 * skipped — they are never mapped.
+	 *
+	 * Called on mouse-up and key-up, and once a touch selection has settled —
+	 * so the same selection can arrive more than once, and is reported once.
 	 */
+	let reported: [Node, number, Node, number] | null = null;
 	function selectWords() {
 		if (!onexcerpt || !sheet) return;
 		const selection = window.getSelection();
-		if (!selection || selection.isCollapsed || selection.rangeCount === 0) return;
+		if (!selection || selection.isCollapsed || selection.rangeCount === 0) {
+			reported = null;
+			return;
+		}
+		const range = selection.getRangeAt(0);
 		const holder = (node: Node | null) =>
 			(node instanceof Element ? node : node?.parentElement)?.closest<HTMLElement>(
 				'[data-passage]'
 			);
-		const from = holder(selection.anchorNode);
-		const to = holder(selection.focusNode);
+		const from = holder(range.startContainer);
+		const to = holder(range.endContainer);
 		if (!from || !to || !sheet.contains(from) || !sheet.contains(to)) return;
-		if (from !== to) {
+		const key: [Node, number, Node, number] = [
+			range.startContainer,
+			range.startOffset,
+			range.endContainer,
+			range.endOffset
+		];
+		if (reported?.every((part, index) => part === key[index])) return;
+		reported = key;
+
+		const words = selection.toString();
+		if (words.trim() === '') return;
+		const all = [...sheet.querySelectorAll<HTMLElement>('[data-passage]')];
+		const touched = all
+			.slice(all.indexOf(from), all.indexOf(to) + 1)
+			.map((node) => paper.passages.find((row) => row.id === node.dataset.passage))
+			.filter((row) => row?.kind === 'paragraph');
+		if (touched.length === 0) return;
+		if (touched.length > MAX_PARTS) {
 			onselectionproblem?.();
 			return;
 		}
-		const passage = paper.passages.find((row) => row.id === from.dataset.passage);
-		const words = selection.toString();
-		if (!passage || passage.kind !== 'paragraph' || words.trim() === '') return;
 
 		// How much of the paragraph's rendered text comes before the selection,
 		// less the ¶ link at its head: roughly where in the passage it begins.
 		const before = document.createRange();
 		before.setStart(from, 0);
-		const range = selection.getRangeAt(0);
 		before.setEnd(range.startContainer, range.startOffset);
 		const link = from.querySelector('a')?.textContent?.length ?? 0;
-		onexcerpt({
-			passageId: passage.id,
-			words,
-			near: Math.max(0, before.toString().length - link)
-		});
+		const near = Math.max(0, before.toString().length - link);
+
+		onexcerpt(
+			touched.map((row) => {
+				const starts = row!.id === from.dataset.passage;
+				const ends = row!.id === to.dataset.passage;
+				return {
+					passageId: row!.id,
+					words,
+					near: starts ? near : null,
+					reach: starts && ends ? 'within' : starts ? 'toEnd' : ends ? 'fromStart' : 'all'
+				};
+			})
+		);
 	}
+
+	// Touch selection handles fire no mouse-up: read the selection once it has
+	// been still for a moment, as the original view does.
+	let settle: ReturnType<typeof setTimeout> | undefined;
+	onMount(() => {
+		const changed = () => {
+			clearTimeout(settle);
+			settle = setTimeout(selectWords, 400);
+		};
+		document.addEventListener('selectionchange', changed);
+		return () => {
+			clearTimeout(settle);
+			document.removeEventListener('selectionchange', changed);
+		};
+	});
 
 	function clickParagraph(event: MouseEvent, passageId: string) {
 		const selection = window.getSelection();

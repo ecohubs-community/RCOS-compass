@@ -9,6 +9,8 @@ import { isStored } from '../documents/storage.js';
 import { activeStandardView } from './completeness.js';
 import { getDocument, listPassages, mappingInputFor } from './documents.js';
 import { languageCoverage, reconfirmCandidates } from './evidence.js';
+import { partsOf } from './evidence-parts.js';
+import { claimWords } from '../../shared/claim-words.js';
 import { kindOf } from './library.js';
 import { documentCounts, type DocumentCounts } from './mapping-counts.js';
 import { scanAvailability, type ScanAvailability } from './mapping.js';
@@ -41,7 +43,10 @@ export type WorkspaceCard = {
 	page: number;
 	/** ¶ within the page, paragraphs only. */
 	number: number;
-	/** The excerpt, where the claim has one; otherwise the whole passage. */
+	/**
+	 * The excerpt, where the claim has one; otherwise the whole passage. For a
+	 * claim over several passages, every part's words, joined.
+	 */
 	quote: string;
 	state: CardState;
 	clauseKey: string;
@@ -50,6 +55,11 @@ export type WorkspaceCard = {
 	reason: string | null;
 	suggestedBy: 'ai' | 'human';
 	excerpt: { start: number; end: number } | null;
+	/**
+	 * Every passage the claim rests on, in the document's order, the first being
+	 * `passageId`. One entry for a claim about one passage (`multi-passage-evidence`).
+	 */
+	parts: { passageId: string; page: number; number: number }[];
 	confirmer: string | null;
 	confirmedAt: number | null;
 	/** The clause has a section that answers it, so a definition can start here. */
@@ -68,6 +78,12 @@ export type Requirement = {
 	/** "RCOS-Core v0.1" — the standard this community adopted, by name. */
 	standard: string;
 };
+
+/** A stored excerpt range, or null when the claim is about the whole passage. */
+const rangeOf = (row: { excerptStart: number | null; excerptEnd: number | null }) =>
+	row.excerptStart !== null && row.excerptEnd !== null
+		? { start: row.excerptStart, end: row.excerptEnd }
+		: null;
 
 /** A stored line box as `{x, y, w, h, start, end}`: PDF user space, and its slice of the text. */
 type StoredLine = { x: number; y: number; w: number; h: number; start: number; end: number };
@@ -219,11 +235,28 @@ export function workspaceView(
 
 	const selected = passageIds.includes(asked.passage ?? '') ? asked.passage : null;
 	const paged = found.mime === 'application/pdf';
+	const laterParts = partsOf(
+		db,
+		claims.map(({ evidence: row }) => row.id)
+	);
+	/**
+	 * Every passage a claim is about, with that passage's own excerpt — one row
+	 * per part, so page 3's half of a split paragraph is highlighted as its own.
+	 */
+	const claimedPassages = claims.flatMap(({ evidence: row }) => [
+		row,
+		...(laterParts.get(row.id) ?? []).map((part) => ({
+			passageId: part.passageId,
+			state: row.state,
+			excerptStart: part.excerptStart,
+			excerptEnd: part.excerptEnd
+		}))
+	]);
 	const paper = buildPaper({
 		paged,
 		pagesTotal: found.pagesTotal,
 		passages,
-		claims: claims.map(({ evidence: row }) => row),
+		claims: claimedPassages,
 		page: asked.page,
 		selected
 	});
@@ -246,18 +279,24 @@ export function workspaceView(
 		.filter(({ evidence: row }) => row.state !== 'stale' && row.passageId !== null)
 		.filter(({ evidence: row }) => byId.get(row.passageId!)?.kind === 'paragraph')
 		.map(({ evidence: row, name, erasedAt, displayName, seq }) => {
-			const text = byId.get(row.passageId!)!.text;
-			const excerpt =
-				row.excerptStart !== null && row.excerptEnd !== null
-					? { start: row.excerptStart, end: row.excerptEnd }
-					: null;
+			const excerpt = rangeOf(row);
 			const clause = standard?.view.clause(row.clauseKey);
+			// Part 1 is the claim row itself; a later part whose passage is gone
+			// cannot be on a live claim, but is skipped rather than trusted.
+			const parts = [row, ...(laterParts.get(row.id) ?? [])].flatMap((part) => {
+				const at = part.passageId ? byId.get(part.passageId) : undefined;
+				return at ? [{ at, excerpt: rangeOf(part) }] : [];
+			});
 			return {
 				evidenceId: row.id,
 				passageId: row.passageId!,
 				page: byId.get(row.passageId!)!.page,
 				number: numbers.get(row.passageId!) ?? 0,
-				quote: excerpt ? text.slice(excerpt.start, excerpt.end) : text,
+				quote: claimWords(
+					parts.map(({ at, excerpt: range }) =>
+						range ? at.text.slice(range.start, range.end) : at.text
+					)
+				),
 				state: row.state as CardState,
 				clauseKey: row.clauseKey,
 				clauseRef: clause?.ref ?? row.clauseKey,
@@ -265,6 +304,11 @@ export function workspaceView(
 				reason: row.reason,
 				suggestedBy: row.suggestedBy,
 				excerpt,
+				parts: parts.map(({ at }) => ({
+					passageId: at.id,
+					page: at.page,
+					number: numbers.get(at.id) ?? 0
+				})),
 				confirmer:
 					row.confirmedBy === null || row.state !== 'confirmed'
 						? null
@@ -344,10 +388,24 @@ export function workspaceView(
 
 	const highlights: OriginalHighlight[] = [];
 	if (paged) {
-		const live = new Map<string, WorkspaceCard[]>();
+		// Every part of every live claim, each with its own excerpt.
+		type Claimed = { state: CardState; excerpt: { start: number; end: number } | null };
+		const live = new Map<string, Claimed[]>();
 		for (const card of cards) {
 			if (card.state === 'dismissed') continue;
-			live.set(card.passageId, [...(live.get(card.passageId) ?? []), card]);
+			const later = laterParts.get(card.evidenceId) ?? [];
+			const onPassages = [
+				{ passageId: card.passageId, excerpt: card.excerpt },
+				...later.flatMap((part) =>
+					part.passageId ? [{ passageId: part.passageId, excerpt: rangeOf(part) }] : []
+				)
+			];
+			for (const on of onPassages) {
+				live.set(on.passageId, [
+					...(live.get(on.passageId) ?? []),
+					{ state: card.state, excerpt: on.excerpt }
+				]);
+			}
 		}
 		for (const [passageId, claimsOn] of live) {
 			const row = byId.get(passageId)!;
@@ -374,8 +432,11 @@ export function workspaceView(
 			})
 		: [];
 
-	// The same pages `governancePages` counts: any identified paragraph, answered or not.
-	const governancePages = [...new Set(cards.map((card) => card.page))].sort((a, b) => a - b);
+	// The same pages `governancePages` counts: any identified paragraph, answered
+	// or not — and every page a claim's later parts are on.
+	const governancePages = [
+		...new Set(cards.flatMap((card) => card.parts.map((part) => part.page)))
+	].sort((a, b) => a - b);
 
 	return {
 		document: {

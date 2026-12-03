@@ -14,7 +14,7 @@ import {
 	confirmEvidence,
 	dismissEvidence,
 	dismissPassage,
-	mapPassage,
+	mapPassages,
 	reconfirmStale,
 	turnIntoDefinition
 } from '#lib/server/services/evidence.ts';
@@ -110,18 +110,29 @@ export const actions: Actions = {
 		);
 	},
 
+	/**
+	 * One passage or several, as one claim (`multi-passage-evidence`). Each part
+	 * is a `passageId` with its `excerptStart` and `excerptEnd` at the same
+	 * position, empty for a whole paragraph — so one part posts exactly the
+	 * fields it always has, with or without JavaScript.
+	 */
 	map: async (event) => {
-		const get = await field(event);
-		const start = Number.parseInt(get('excerptStart'), 10);
-		const end = Number.parseInt(get('excerptEnd'), 10);
+		const form = await event.request.formData();
+		const all = (name: string) => form.getAll(name).map((value) => String(value));
+		const starts = all('excerptStart');
+		const ends = all('excerptEnd');
+		const parts = all('passageId').map((passageId, index) => {
+			const start = Number.parseInt(starts[index] ?? '', 10);
+			const end = Number.parseInt(ends[index] ?? '', 10);
+			return {
+				passageId,
+				excerpt: Number.isFinite(start) && Number.isFinite(end) ? { start, end } : null
+			};
+		});
 		return run('map', () =>
-			mapPassage(
+			mapPassages(
 				event.locals.ctx!,
-				{
-					passageId: get('passageId'),
-					clause: get('clause'),
-					excerpt: Number.isFinite(start) && Number.isFinite(end) ? { start, end } : null
-				},
+				{ clause: String(form.get('clause') ?? ''), parts },
 				{ db: getDb() }
 			)
 		);

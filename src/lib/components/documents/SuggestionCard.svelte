@@ -12,6 +12,8 @@
 		reason: string | null;
 		suggestedBy: 'ai' | 'human';
 		excerpt: { start: number; end: number } | null;
+		/** Every passage the claim rests on, in the document's order; one for most claims. */
+		parts: { passageId: string; page: number; number: number }[];
 		confirmer: string | null;
 		confirmedAt: number | null;
 		definable: boolean;
@@ -73,9 +75,20 @@
 	const tipId = $derived(`requirement-${card.evidenceId}`);
 
 	const where = $derived(
-		paged
-			? m.workspace_card_where_paged({ filename, page: card.page, number: card.number })
-			: m.workspace_card_where({ filename, number: card.number })
+		card.parts.length > 1
+			? m.workspace_card_where_parts({
+					filename,
+					parts: card.parts
+						.map((part) =>
+							paged
+								? m.workspace_hand_part_paged({ page: part.page, number: part.number })
+								: m.workspace_hand_part({ number: part.number })
+						)
+						.join(' + ')
+				})
+			: paged
+				? m.workspace_card_where_paged({ filename, page: card.page, number: card.number })
+				: m.workspace_card_where({ filename, number: card.number })
 	);
 </script>
 
@@ -87,7 +100,7 @@
 
 <article
 	id="card-{card.evidenceId}"
-	data-passage-card={card.passageId}
+	data-passage-card={card.parts.map((part) => part.passageId).join(' ')}
 	class="rounded-(--radius-card) border px-4 py-3.5 {card.state === 'confirmed'
 		? 'border-accent/40 bg-accent-subtle'
 		: card.state === 'dismissed'

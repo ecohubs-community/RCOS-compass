@@ -227,6 +227,9 @@ evidence           id | community_id | passage_id? | document_id? | clause_key
                    | state suggested|confirmed|dismissed|stale | confidence | reason?
                    | excerpt_start? | excerpt_end? | suggested_by ai|human | confirmed_by? | confirmed_at?
                    — document_id outlives the passage, so stale evidence knows which file it was about
+evidence_part      evidence_id | ordinal ≥2 | passage_id? | quote | excerpt_start? | excerpt_end?
+                   — the second and later passages of one claim (a paragraph broken by
+                     a page); part 1 is the evidence row itself. One document, document order
 transparency_exception id | community_id | subject_type | subject_id | audience | justification
                    | expires_at | expired_at? | renews_id? | decision_id | created_by
                    -- `audience` was missing from this sketch and is named in UI
@@ -491,6 +494,13 @@ one click, never automatic. `reason` is the model's one-sentence account of what
 the passage covers (rendered as text, never markdown); `confidence` is stored
 and no screen shows it. `excerpt_start`/`excerpt_end` are offsets into the
 passage text, validated `0 ≤ start < end ≤ length`.
+
+A claim can rest on several paragraphs of one document — a paragraph the page
+broke, a rule stated in two places (`multi-passage-evidence`). It is still one
+row with one state and one confirmer; parts 2…n live in `evidence_part`, each
+with its own quote and excerpt, so re-confirmation can match every part's words.
+It is offered only when every part still matches a different current paragraph,
+in the same order.
 
 ### Scans and the mapping state
 

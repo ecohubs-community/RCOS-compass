@@ -1,17 +1,17 @@
 <script lang="ts">
 	import { enhance } from '#lib/enhance.ts';
 	import { goto } from '$app/navigation';
-	import { onMount, type Component } from 'svelte';
-	import HandMapCard from '#lib/components/documents/HandMapCard.svelte';
+	import { onMount, untrack, type Component } from 'svelte';
+	import HandMapCard, { type HandPart } from '#lib/components/documents/HandMapCard.svelte';
 	import MappingQueue from '#lib/components/documents/MappingQueue.svelte';
 	import MappingStateChip from '#lib/components/documents/MappingStateChip.svelte';
-	import PaperView, { type Excerpt } from '#lib/components/documents/PaperView.svelte';
+	import PaperView from '#lib/components/documents/PaperView.svelte';
 	import ReconfirmBlock from '#lib/components/documents/ReconfirmBlock.svelte';
 	import ScanBlock from '#lib/components/documents/ScanBlock.svelte';
 	import SuggestionCard from '#lib/components/documents/SuggestionCard.svelte';
 	import VersionList from '#lib/components/documents/VersionList.svelte';
 	import { pollWhileScanning } from '#lib/components/documents/poll.ts';
-	import { findExcerpt, type SelectedWords } from '#lib/shared/excerpt.ts';
+	import { findExcerpt, MAX_PARTS, type SelectedWords } from '#lib/shared/excerpt.ts';
 	import Button from '#lib/components/ui/Button.svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import { links } from '#lib/links.ts';
@@ -92,28 +92,95 @@
 	const select = (href: string) => goto(href, { replace: true, reset: false });
 
 	/**
-	 * Words selected in a paragraph, in either view, until they are matched. The
-	 * paragraph is selected first — its text arrives with the page it is on — and
-	 * the excerpt is then found in that text (`pdf-selection-mapping`, design
-	 * decision 3). The words stay here: only `?passage=` reaches the URL.
+	 * Words selected in either view, until they are matched — one entry per
+	 * paragraph a selection touched. A paragraph's text only arrives with the
+	 * page it is on, so each is selected in turn and matched once its text is
+	 * here (`pdf-selection-mapping` decision 3, `multi-passage-evidence`
+	 * decision 4). The words stay here: only `?passage=` reaches the URL.
 	 */
-	let pending = $state<SelectedWords | null>(null);
-	/** The last selection ran from one paragraph into another. */
+	let queue = $state<SelectedWords[]>([]);
+	/** What the hand-map card will map, matched, each part with its own words. */
+	let parts = $state<HandPart[]>([]);
+	/** The next selection or paragraph is added to `parts` rather than replacing them. */
+	let adding = $state(false);
+	/** The last selection ran across more paragraphs than one claim may hold. */
 	let selectionProblem = $state(false);
-	function takeSelection(chosen: SelectedWords) {
-		pending = chosen;
+
+	const claimed = (passageId: string) =>
+		data.cards.some((card) => card.parts.some((part) => part.passageId === passageId));
+
+	/**
+	 * Where selecting a passage goes: the same view, which below 1024px may be
+	 * the queue's view of the page (`?view=page`), kept so the member stays in it.
+	 */
+	const followHref = (passageId: string) =>
+		data.seePage
+			? `?${new URLSearchParams({ view: 'page', passage: passageId })}`
+			: passageHref(passageId);
+	/** Select the next paragraph waiting to be matched, if it is not the one shown. */
+	function nextInQueue() {
+		const head = queue[0];
+		if (head && head.passageId !== data.selected) void select(followHref(head.passageId));
+	}
+	function takeSelection(chosen: SelectedWords[]) {
 		selectionProblem = false;
-		if (chosen.passageId !== data.selected) void select(passageHref(chosen.passageId));
+		if (!adding) parts = [];
+		queue = chosen;
+		nextInQueue();
 	}
 	function refuseSelection() {
-		pending = null;
+		queue = [];
 		selectionProblem = true;
 	}
-	/** A paragraph chosen by a click: whole, and any earlier problem forgotten. */
-	function selectParagraph(href: string) {
+	/**
+	 * A paragraph chosen by a click: whole. While adding, it joins the parts;
+	 * otherwise it starts over, as any selection does.
+	 */
+	function selectParagraph(passageId: string) {
 		selectionProblem = false;
-		void select(href);
+		if (adding) {
+			takeSelection([{ passageId, words: '', near: null, reach: 'all' }]);
+			return;
+		}
+		queue = [];
+		parts = [];
+		void select(followHref(passageId));
 	}
+
+	$effect(() => {
+		const head = queue[0];
+		if (!head || head.passageId !== data.selected) return;
+		const paragraph = data.paper.passages.find(
+			(row) => row.id === head.passageId && row.kind === 'paragraph'
+		);
+		untrack(() => {
+			// A selection starting on a paragraph that already has a claim opens
+			// no card, as it never has — unless a member is adding to one.
+			if (!paragraph || (!adding && parts.length === 0 && claimed(paragraph.id))) {
+				queue = [];
+				return;
+			}
+			const found = findExcerpt(paragraph.text, head.words, head.near, head.reach);
+			// The paragraph from its first word to its last is the paragraph whole.
+			const whole =
+				!found ||
+				(paragraph.text.slice(0, found.start).trim() === '' &&
+					paragraph.text.slice(found.end).trim() === '');
+			const part: HandPart = {
+				passageId: paragraph.id,
+				page: data.paper.paged ? paragraph.page : null,
+				number: paragraph.number ?? 0,
+				excerpt: whole ? null : found,
+				text: whole ? paragraph.text : paragraph.text.slice(found.start, found.end)
+			};
+			parts = [...parts.filter((row) => row.passageId !== part.passageId), part].sort(
+				(a, b) => (a.page ?? 0) - (b.page ?? 0) || a.number - b.number
+			);
+			queue = queue.slice(1);
+			if (queue.length === 0) adding = false;
+			else nextInQueue();
+		});
+	});
 
 	$effect(() => (data.scan.live ? pollWhileScanning() : undefined));
 
@@ -121,7 +188,7 @@
 	$effect(() => {
 		if (!data.selected || !rail) return;
 		rail
-			.querySelector(`[data-passage-card="${CSS.escape(data.selected)}"]`)
+			.querySelector(`[data-passage-card~="${CSS.escape(data.selected)}"]`)
 			?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 	});
 
@@ -129,20 +196,41 @@
 	const selectedParagraph = $derived(
 		data.paper.passages.find((row) => row.id === data.selected && row.kind === 'paragraph') ?? null
 	);
-	const selectedHasClaims = $derived(data.cards.some((card) => card.passageId === data.selected));
-	/** The words to map, as the passage stores them; null maps the paragraph whole. */
-	const excerpt = $derived.by((): Excerpt | null => {
-		if (!pending || !selectedParagraph || pending.passageId !== selectedParagraph.id) return null;
-		const found = findExcerpt(selectedParagraph.text, pending.words, pending.near);
-		return found
-			? {
-					passageId: pending.passageId,
-					...found,
-					text: selectedParagraph.text.slice(found.start, found.end)
-				}
-			: null;
+	const selectedHasClaims = $derived(!!data.selected && claimed(data.selected));
+	/**
+	 * What the hand-map card offers: the parts gathered, or — with none, and
+	 * without JavaScript — the selected paragraph whole, if nobody has claimed it.
+	 */
+	const handParts = $derived.by((): HandPart[] => {
+		if (parts.length > 0) return parts;
+		if (!selectedParagraph || selectedHasClaims) return [];
+		return [
+			{
+				passageId: selectedParagraph.id,
+				page: data.paper.paged ? selectedParagraph.page : null,
+				number: selectedParagraph.number ?? 0,
+				excerpt: null,
+				text: selectedParagraph.text
+			}
+		];
 	});
-	const handMapOpen = $derived(!!selectedParagraph && !selectedHasClaims && data.can.map);
+	const handMapOpen = $derived(handParts.length > 0 && data.can.map);
+	/** The card's gathering controls, shared by both layouts. */
+	const gather = {
+		onadd: () => {
+			parts = handParts;
+			adding = true;
+		},
+		oncanceladd: () => (adding = false),
+		onremove: (passageId: string) => {
+			parts = handParts.filter((part) => part.passageId !== passageId);
+		},
+		onmapped: () => {
+			parts = [];
+			queue = [];
+			adding = false;
+		}
+	};
 	const mapped = $derived(data.counts.identified - data.counts.open);
 	const coveragePercent = $derived(
 		data.coverage.of === 0 ? 0 : Math.round((data.coverage.have / data.coverage.of) * 100)
@@ -309,14 +397,11 @@
 							page={data.paper.page}
 							{pageHref}
 							textHref={(page) => viewHref('text', page)}
-							onselect={(passageId) => selectParagraph(passageHref(passageId))}
+							onselect={selectParagraph}
 							onexcerpt={takeSelection}
 							onselectionproblem={refuseSelection}
-							pending={handMapOpen && selectedParagraph
-								? {
-										passageId: selectedParagraph.id,
-										excerpt: excerpt ? { start: excerpt.start, end: excerpt.end } : null
-									}
+							pending={handMapOpen
+								? handParts.map((part) => ({ passageId: part.passageId, excerpt: part.excerpt }))
 								: null}
 							onready={() => (originalReady = true)}
 							onfail={() => (originalFailed = true)}
@@ -334,7 +419,7 @@
 						filename={doc.filename}
 						{passageHref}
 						{pageHref}
-						onselect={(_id, href) => selectParagraph(href)}
+						onselect={(passageId) => selectParagraph(passageId)}
 						onexcerpt={takeSelection}
 						onselectionproblem={refuseSelection}
 					/>
@@ -432,16 +517,17 @@
 
 					{#if selectionProblem}
 						<p role="status" class="text-fg-secondary text-meta">
-							{m.workspace_select_one_paragraph()}
+							{m.workspace_select_one_paragraph({ max: MAX_PARTS })}
 						</p>
 					{/if}
-					{#if handMapOpen && selectedParagraph}
+					{#if handMapOpen}
 						<HandMapCard
-							passageId={selectedParagraph.id}
-							number={selectedParagraph.number ?? 0}
-							excerpt={excerpt?.passageId === selectedParagraph.id ? excerpt : null}
+							parts={handParts}
 							clauses={data.clauses}
 							{returnTo}
+							canGather={mounted}
+							{adding}
+							{...gather}
 						/>
 					{/if}
 
@@ -450,7 +536,7 @@
 							{card}
 							filename={doc.filename}
 							paged={doc.paged}
-							selected={card.passageId === data.selected}
+							selected={card.parts.some((part) => part.passageId === data.selected)}
 							requirement={data.requirements[card.clauseKey] ?? null}
 							requirementHref={requirementHref(card.clauseRef)}
 							clauses={data.clauses}
@@ -524,7 +610,11 @@
 					reconfirm={data.reconfirm}
 					canMarkDone={data.canMarkDone && data.can.map}
 					{scan}
-					{excerpt}
+					handParts={data.can.map ? handParts : []}
+					canGather={mounted}
+					{adding}
+					{gather}
+					onselectparagraph={selectParagraph}
 					onexcerpt={takeSelection}
 					onselectionproblem={refuseSelection}
 					{selectionProblem}
