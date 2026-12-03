@@ -10,8 +10,8 @@ could go, and the product is built so that most of them are optional.
 
 | Who | What for | Where |
 |---|---|---|
-| The hosting provider named in our terms | Running the server and holding the database and uploaded files | Germany |
-| Backup storage | Nightly snapshots of the database and the uploads | EU |
+| The hosting provider named in our terms | Running the server and holding the database and uploaded files | United States |
+| Backup storage (Microsoft OneDrive) | Nightly snapshots of the database and the uploads, encrypted on our server first — it holds only files it cannot read | Wherever Microsoft stores the account; not necessarily the EU |
 
 ## Only if configured on this instance
 
@@ -20,8 +20,8 @@ could go, and the product is built so that most of them are optional.
 | An email provider (SMTP) | Invitations, verification links, notifications | An address and the text of that message. Never a definition, a decision or a discussion |
 | An AI provider | Drafting help, and only when a community switches it on and a member asks for it on that screen | The text a member submits for that one task. Nothing is sent in the background, and we store a hash of the input rather than the input |
 
-**The AI region is not a footnote.** This instance is hosted in Germany, so an
-inference endpoint outside the EU is a third-country transfer. If a provider is
+**The AI region is not a footnote.** An AI provider sees the text a member
+submits in readable form, unlike the backup storage. If a provider is
 configured here, its region is named on the screen where a steward enables AI,
 and in the privacy policy. If no provider is configured, no text of yours leaves
 this instance for any reason.

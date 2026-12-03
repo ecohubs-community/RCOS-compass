@@ -7,8 +7,11 @@ legally sufficient.
 
 ## Who runs this
 
-This instance of RCOS Compass is operated by EcoHubs. It is hosted in Germany,
-and backups stay in the EU.
+This instance of RCOS Compass is operated by EcoHubs. It is hosted on a server
+in the United States, so for members in the European Union your data is
+transferred outside the EU. Backups are encrypted on that server before they are
+stored anywhere else: the backup storage holds files it cannot read, and only
+the operator has the key.
 
 ## What we hold, and why
 

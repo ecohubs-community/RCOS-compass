@@ -115,7 +115,7 @@ variable, rather than start wrong (`src/lib/server/config.ts`).
 | `ORIGIN` | **the same value as `PUBLIC_APP_URL`.** Required in production: without it adapter-node assumes `http://localhost` and every form submission is refused as cross-site |
 | `BETTER_AUTH_SECRET` | required, 32+ characters: `openssl rand -base64 32`. Back it up apart from the data — the export-link and mirror-credential keys derive from it |
 | `BODY_SIZE_LIMIT` | required in production, at least `MAX_UPLOAD_MB` + 1 MB (`26M` for the default 25). adapter-node's own 512 KB default refuses every real upload |
-| `DATABASE_URL` | `file:/absolute/path/data/compass.db` — outside the document root and outside anything a redeploy replaces |
+| `DATABASE_URL` | `file:/absolute/path/data/compass.db` — outside the document root, outside anything a redeploy replaces and, on Plesk, outside the webspace (Backups, below) |
 | `UPLOAD_DIR` | `/absolute/path/data/uploads`, beside the database |
 | `SMTP_URL`, `MAIL_FROM` | not checked at boot, but verification links are the only way in; without mail nobody can sign up |
 | `ADMIN_EMAILS` | platform admins; empty means no admin console |
@@ -147,26 +147,35 @@ same `DATABASE_URL` and `UPLOAD_DIR`. On Node 24 `node scripts/snapshot.mjs` and
 strips the types of the one module they import — so the server needs no dev
 dependencies for either. `docs/14-pilot-preflight.md` §2 is the checklist.
 
-**Backups on Plesk.** [`scripts/plesk-snapshot.sh`](scripts/plesk-snapshot.sh)
-takes a snapshot, refuses to keep one SQLite reports damaged, packs it into one
-`compass-<time>.tar.gz` beside the data directory and keeps the newest fourteen.
-Install it as `/usr/local/sbin/compass-snapshot` and run it from root's crontab
-half an hour before Plesk's scheduled backup, with `MAILTO` set — it prints
-nothing unless it fails:
+**Backups on Plesk.** Keep the data directory **outside the webspace** (for
+example `/srv/rcos-compass/data`, owned by the subscription's user), so Plesk's
+own backup never copies the live database or the documents in readable form.
+[`scripts/plesk-snapshot.sh`](scripts/plesk-snapshot.sh) takes a snapshot,
+refuses to keep one SQLite reports damaged, encrypts it with `gpg` (AES-256, a
+passphrase in `/root/.compass-backup-passphrase`) into one
+`compass-<time>.tar.gz.gpg` inside the webspace, and keeps the newest fourteen.
+No plain archive is ever written. Install it as `/usr/local/sbin/compass-snapshot`
+and run it from root's crontab half an hour before Plesk's scheduled backup, with
+`MAILTO` set — it prints nothing unless it fails:
 
 ```cron
 MAILTO="ops@example.org"
 30 23 * * * /usr/local/sbin/compass-snapshot
 ```
 
-Plesk's own scheduled backup then carries those archives, consistent, to its
-remote storage — which is what gets them off the machine. A copy of the live
-database file taken mid-write is not a backup; the archive is. Turn on the
-backup's password protection, and keep that password and `BETTER_AUTH_SECRET`
-somewhere that is not this server.
+Plesk's scheduled backup then carries those archives to its remote storage,
+which is what gets them off the machine, and the storage holds only ciphertext.
+Keep the passphrase and `BETTER_AUTH_SECRET` in a password manager as well: if
+the server is lost, so is the copy of each that lives on it.
 
-To restore: stop the application, unpack an archive into an empty directory,
-run `node scripts/restore.mjs <that directory>` from the application root as the
+To restore: stop the application, decrypt and unpack an archive into an empty
+directory —
+
+```bash
+gpg -d compass-<time>.tar.gz.gpg | tar -xz -C /tmp/restore
+```
+
+— run `node scripts/restore.mjs /tmp/restore` from the application root as the
 application's user with the production `DATABASE_URL` and `UPLOAD_DIR`, and
 start it again. The script refuses while anything has the database open.
 

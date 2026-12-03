@@ -459,8 +459,8 @@ they imply are in `10-legal-and-operations.md`.
   pages. **Never copy code from the standard repo** — it is AGPL-3.0 and
   incompatible with this licence; Compass consumes its generated *data*, not its
   source (`10-legal-and-operations.md` §1.2a).
-- **Hosting in Germany**, backups in the EU (once scheduled backups exist — §9),
-  a published sub-processor list.
+- **Hosting in the United States** (`10-legal-and-operations.md` §2), backups
+  encrypted before they leave the server, a published sub-processor list.
 - **The AI region is a real constraint, not a footnote.** German hosting with a
   US inference endpoint is a third-country transfer. Prefer an EU-region endpoint
   (Vertex `europe-west*` or an EU provider); if not, name the region on the screen

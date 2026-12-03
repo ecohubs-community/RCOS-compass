@@ -257,8 +257,9 @@ Noncommercial. Consume the generated data, not the source.
   with `node build/index.js`, one instance. The Docker image stays supported but
   is secondary. Backups beyond `pnpm snapshot` / `pnpm restore` are deferred until
   close to the first deployment. README §Deployment has the steps.
-- **Hosting:** Germany. EcoHubs is not a legal entity yet, so no DPA can be signed
-  — pilot terms only, and never onboard a community you do not personally know
+- **Hosting:** the United States (IONOS, Plesk), since the first deployment;
+  backups leave the server only encrypted. EcoHubs is not a legal entity yet, so
+  no DPA can be signed — pilot terms only, and never onboard a community you do not personally know
   until that changes.
 - **Plans:** unlimited during the testing phase. No quota or upgrade copy anywhere
   in the product. The AI token budget is the one limit that stays on.
