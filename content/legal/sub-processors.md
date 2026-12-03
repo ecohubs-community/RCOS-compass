@@ -8,17 +8,22 @@ could go, and the product is built so that most of them are optional.
 
 ## Always
 
-| Who | What for | Where |
-|---|---|---|
-| The hosting provider named in our terms | Running the server and holding the database and uploaded files | United States |
-| Backup storage (Microsoft OneDrive) | Nightly snapshots of the database and the uploads, encrypted on our server first — it holds only files it cannot read | Wherever Microsoft stores the account; not necessarily the EU |
+- **The hosting provider named in our terms.** Runs the server and holds the
+  database and uploaded files. *Where:* the United States.
+- **Backup storage (Microsoft OneDrive).** Holds nightly snapshots of the
+  database and the uploads, encrypted on our server first — it holds only files
+  it cannot read. *Where:* wherever Microsoft stores the account; not
+  necessarily the EU.
 
 ## Only if configured on this instance
 
-| Who | What for | What reaches them |
-|---|---|---|
-| An email provider (SMTP) | Invitations, verification links, notifications | An address and the text of that message. Never a definition, a decision or a discussion |
-| An AI provider | Drafting help, and only when a community switches it on and a member asks for it on that screen | The text a member submits for that one task. Nothing is sent in the background, and we store a hash of the input rather than the input |
+- **An email provider (SMTP).** Sends invitations, verification links and
+  notifications. *What reaches it:* an address and the text of that message.
+  Never a definition, a decision or a discussion.
+- **An AI provider.** Drafting help, and only when a community switches it on
+  and a member asks for it on that screen. *What reaches it:* the text a member
+  submits for that one task. Nothing is sent in the background, and we store a
+  hash of the input rather than the input.
 
 **The AI region is not a footnote.** An AI provider sees the text a member
 submits in readable form, unlike the backup storage. If a provider is

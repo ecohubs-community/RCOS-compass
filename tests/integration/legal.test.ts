@@ -9,6 +9,7 @@ import {
 	markReviewed
 } from '../../src/lib/server/services/legal.js';
 import { reviewLegalDocument } from '../../src/lib/server/services/admin/legal.js';
+import { parseMarkdown } from '../../src/lib/server/markdown.js';
 import { createTestDb } from '../support/db.js';
 import { catchRefusal } from '../support/errors.js';
 import { makeUser } from '../support/factories.js';
@@ -142,4 +143,20 @@ describe('the privacy policy says what the code does', () => {
 		// the same text as the file the repository reviews.
 		expect(LEGAL_DOCUMENTS.privacy.markdown).toBe(readFileSync('content/legal/privacy.md', 'utf8'));
 	});
+});
+
+describe('every legal page renders as formatted text', () => {
+	// The renderer keeps what it cannot structure as raw words. On these pages that
+	// meant asterisks and table pipes in front of every person who read them before
+	// signing up — so each document must parse into nothing but structure.
+	it.each(Object.keys(LEGAL_DOCUMENTS) as (keyof typeof LEGAL_DOCUMENTS)[])(
+		'%s shows no markdown syntax',
+		(id) => {
+			const blocks = parseMarkdown(LEGAL_DOCUMENTS[id].markdown);
+			const text = JSON.stringify(blocks);
+			expect(text).not.toContain('**');
+			expect(text).not.toMatch(/\|\s*-{3}/);
+			expect(text).not.toMatch(/"value":"[^"]*\|[^"]*\|/);
+		}
+	);
 });
