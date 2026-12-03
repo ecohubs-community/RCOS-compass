@@ -14,12 +14,19 @@
 	 * argue about, and it is better argued about here than discovered afterwards.
 	 */
 	type Props = {
-		data: { email: string; name: string; labels: string[]; ownsAnything: boolean };
+		data: {
+			email: string;
+			name: string;
+			hasPassword: boolean;
+			labels: string[];
+			ownsAnything: boolean;
+		};
 		form: { step?: string; error?: string } | null | undefined;
 	};
 
 	let { data, form }: Props = $props();
 	let pending = $state(false);
+	let passwordPending = $state(false);
 </script>
 
 <form
@@ -68,6 +75,57 @@
 		{/if}
 	</div>
 </form>
+
+<section class="mt-10 max-w-md" aria-labelledby="password-heading">
+	<h2 id="password-heading" class="text-section font-medium">{m.account_password_heading()}</h2>
+	<p class="text-fg-secondary mt-2">
+		{data.hasPassword ? m.account_password_intro_change() : m.account_password_intro_first()}
+	</p>
+	<form
+		method="POST"
+		action="?/password"
+		class="mt-4 flex flex-col gap-4"
+		use:enhance={() => {
+			passwordPending = true;
+			return async ({ update }) => {
+				await update();
+				passwordPending = false;
+			};
+		}}
+	>
+		<!-- For password managers: which account this password belongs to. -->
+		<input type="hidden" name="username" autocomplete="username" value={data.email} />
+		{#if data.hasPassword}
+			<TextField
+				id="current-password"
+				name="currentPassword"
+				label={m.account_password_current_label()}
+				type="password"
+				autocomplete="current-password"
+				required
+			/>
+		{/if}
+		<TextField
+			id="new-password"
+			name="newPassword"
+			label={m.account_password_new_label()}
+			hint={m.account_password_new_hint()}
+			type="password"
+			autocomplete="new-password"
+			required
+			minlength={12}
+			error={form?.step === 'password' ? (form.error ?? '') : ''}
+		/>
+		<div class="flex items-center gap-3">
+			<Button type="submit" variant="primary" pending={passwordPending}>
+				{data.hasPassword ? m.account_password_change() : m.account_password_set()}
+			</Button>
+			{#if form?.step === 'password' && !form.error}
+				<p role="status" class="text-fg-secondary">{m.account_password_saved()}</p>
+			{/if}
+		</div>
+	</form>
+</section>
 
 <section
 	class="border-border bg-surface mt-10 max-w-2xl rounded-(--radius-card) border p-4"
