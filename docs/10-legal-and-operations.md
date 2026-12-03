@@ -86,10 +86,17 @@ plus the git mirror, stated as a product promise in the terms, not just a featur
 
 ## 2. Hosting and data residency
 
-- **Hosting in Germany.** State it on the public site and in the terms — for
-  European communities it is often the deciding question.
-- Backups stay in the EU. Any third-party service that touches community data is
-  a **sub-processor** and belongs on a published list with its location.
+- **Hosting: the United States** (IONOS, a Plesk server), as deployed on
+  2026-12-02. The plan here was Germany; the instance went where the operator's
+  server already was. State the location on the public site and in the terms —
+  for European communities it is often the deciding question, and for them the
+  hosting itself is now a transfer outside the EU.
+- **Backups are encrypted before they leave the server** (README, Deployment →
+  Backups) and go to Microsoft OneDrive with Plesk's own backup. The storage
+  provider holds ciphertext, which is what lets the claim be "it cannot read
+  them" rather than a promise about where it is. Any third-party service that
+  touches community data is a **sub-processor** and belongs on a published list
+  with its location.
 - **The AI provider is the exception that needs care.** Hosting in Germany while
   sending governance drafts to a US model endpoint is a third-country transfer,
   and "our hosting is German" then reads as more than it delivers. Three

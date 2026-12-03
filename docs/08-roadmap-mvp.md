@@ -55,8 +55,8 @@ Carry-over from those decisions:
 
 The seven cross-cutting decisions are answered (`07-spec-review-log.md`,
 "Decisions — answered"): consent rounds are in the MVP, the standard content gets
-owned in git, the app is PolyForm Noncommercial, hosting is in Germany with no
-legal entity yet, limits stay unlimited during testing, clause content is
+owned in git, the app is PolyForm Noncommercial, hosting is in Germany (since moved to
+the United States, `10` §2) with no legal entity yet, limits stay unlimited during testing, clause content is
 AI-drafted and human-reviewed starting with Layers 0–1, and the product is called
 **RCOS Compass**. The standard content question resolved itself on reading the
 standard repo: spec and templates are already **CC BY 4.0**, the standard repo's own
