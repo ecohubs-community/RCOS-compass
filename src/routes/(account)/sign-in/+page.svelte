@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { enhance } from '#lib/enhance.ts';
+	import Logo from '#lib/components/Logo.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
 	import TextField from '#lib/components/ui/TextField.svelte';
 	import * as m from '#lib/paraglide/messages.js';
@@ -9,6 +10,15 @@
 </script>
 
 <svelte:head><title>{m.sign_in_title()} · RCOS Compass</title></svelte:head>
+
+<a
+	href="/"
+	class="text-fg-muted hover:text-fg text-meta mb-6 inline-flex min-h-11 items-center gap-1"
+>
+	{m.sign_in_back_to_site()}
+</a>
+
+<Logo tone="paper" class="mx-auto mb-6 size-16" label="RCOS Compass" />
 
 <main class="border-border bg-surface rounded-(--radius-card) border p-6">
 	<h1 class="text-section font-medium">{m.sign_in_title()}</h1>

@@ -15,6 +15,7 @@
 	"sign_in_submit": "Iniciar sesión",
 	"sign_in_pending": "Iniciando sesión",
 	"sign_in_refused": "Esos datos no coinciden con ninguna cuenta. Revísalos y vuelve a intentarlo.",
+	"sign_in_back_to_site": "← Volver al sitio web",
 	"sign_in_link_submit": "Enviarme un enlace de acceso",
 	"sign_in_link_hint": "¿Sin contraseña? Escribe tu correo y pide un enlace en su lugar.",
 	"sign_in_link_sent": "Busca el enlace de acceso en tu bandeja de {email}. Funciona una vez y caduca pronto.",
