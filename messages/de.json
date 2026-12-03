@@ -15,6 +15,7 @@
 	"sign_in_submit": "Anmelden",
 	"sign_in_pending": "Anmeldung läuft",
 	"sign_in_refused": "Diese Angaben passen zu keinem Konto. Prüf sie und versuch es noch einmal.",
+	"sign_in_back_to_site": "← Zurück zur Website",
 	"sign_in_link_submit": "Anmeldelink per E-Mail senden",
 	"sign_in_link_hint": "Kein Passwort? Gib deine E-Mail-Adresse ein und fordere stattdessen einen Link an.",
 	"sign_in_link_sent": "Schau in dein Postfach bei {email} nach einem Anmeldelink. Er funktioniert einmal und läuft bald ab.",

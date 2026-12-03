@@ -17,6 +17,7 @@
 	"sign_in_submit": "Sign in",
 	"sign_in_pending": "Signing in",
 	"sign_in_refused": "Those details did not match an account. Check them and try again.",
+	"sign_in_back_to_site": "← Back to the website",
 	"sign_in_link_submit": "Email me a sign-in link",
 	"sign_in_link_hint": "No password? Enter your email and ask for a link instead.",
 	"sign_in_link_sent": "Check your inbox at {email} for a sign-in link. It works once and expires soon.",
