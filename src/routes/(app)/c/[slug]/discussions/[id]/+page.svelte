@@ -15,6 +15,8 @@
 	import { ANSWER, ANSWERS, answerOf, type Answer } from './_components/answers';
 	import ThreadEntry from './_components/ThreadEntry.svelte';
 	import PassChecklist from './_components/PassChecklist.svelte';
+	import FreezeForm from './_components/FreezeForm.svelte';
+	import RailStep from './_components/RailStep.svelte';
 	import { setMentionLabels } from '#lib/components/ui/mentions.ts';
 	import TextField from '#lib/components/ui/TextField.svelte';
 	import { links } from '#lib/links.ts';
@@ -24,7 +26,6 @@
 	import { diffWords } from '#lib/shared/diff.ts';
 	import IconArrowBackUp from '~icons/tabler/arrow-back-up';
 	import IconFilePlus from '~icons/tabler/file-plus';
-	import IconGavel from '~icons/tabler/gavel';
 	import IconNotes from '~icons/tabler/notes';
 	import IconSend from '~icons/tabler/send';
 	import IconSnowflake from '~icons/tabler/snowflake';
@@ -44,12 +45,6 @@
 	});
 	setMentionLabels(() => data.mentions.labels);
 	const slug = $derived(data.community.slug);
-	/** The three types the register records, in the order RCOS gives them. */
-	const DECISION_TYPES = [
-		{ value: 'constitutional', label: m.freeze_type_constitutional },
-		{ value: 'strategic', label: m.freeze_type_strategic },
-		{ value: 'operational', label: m.freeze_type_operational }
-	] as const;
 	const errorFor = (step: string) => (form?.step === step ? form.error : undefined);
 
 	/**
@@ -103,8 +98,6 @@
 	const canFreezeNow = $derived(
 		!!data.proposal && data.can.freeze && data.proposal.state === 'open'
 	);
-	/** Pre-selected as present: whoever answered the version being frozen. */
-	const answered = $derived(new Set(data.round?.responses.map((r) => r.membershipId) ?? []));
 
 	/**
 	 * The thread in order, with each proposal version drawn as one card.
@@ -208,6 +201,24 @@
 		data.proposal?.objections.filter((objection) => objection.state !== 'open') ?? []
 	);
 
+	/**
+	 * The rail's steps, in the order a member goes through them, and only the
+	 * ones that render — so the numbers never skip. `openspec/changes/
+	 * discussion-panel-and-freeze-summary` D1.
+	 */
+	type Step = 'read' | 'respond' | 'pass' | 'check' | 'record';
+	const passShown = $derived(
+		!!data.round && data.round.status === 'open' && !!data.proposal?.isCurrent
+	);
+	const steps = $derived<Step[]>([
+		'read',
+		'respond',
+		...(passShown ? (['pass'] as const) : []),
+		'check',
+		...(canFreezeNow ? (['record'] as const) : [])
+	]);
+	const stepOf = (step: Step) => steps.indexOf(step) + 1;
+
 	/** The version on the rail's tally, drawn as one bar. */
 	const railCount = (value: Answer) =>
 		!data.round
@@ -228,179 +239,6 @@
 	attribute and cannot see that the link never leaves the route. Every href
 	here that *does* navigate goes through `links`.
 -->
-
-{#snippet freezeForm(proposal: NonNullable<typeof data.proposal>)}
-	<form
-		method="POST"
-		action="?/freeze"
-		class="flex min-h-0 flex-1 flex-col"
-		use:enhance
-		aria-labelledby="freeze-heading"
-	>
-		<div class="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
-			<p class="text-fg-muted text-meta">
-				{data.requirement
-					? `${data.requirement.title} · ${data.requirement.clauses
-							.filter((clause) => clause.owned)
-							.map((clause) => `§${clause.ref}`)
-							.join(' ')}`.trim()
-					: 'No clause'} · v{proposal.version} of {data.versions.length}, as written on {day(
-					proposal.createdAt
-				)}
-			</p>
-
-			{#if data.laterVersion}
-				<p
-					class="border-attention/40 bg-attention-subtle text-fg rounded-(--radius-control) border px-3 py-2"
-				>
-					This adopts v{proposal.version}. v{data.laterVersion} is the later version, and will stay freezable
-					afterwards.
-				</p>
-			{/if}
-
-			{#if data.round && data.round.status === 'open' && proposal.isCurrent}
-				<!-- Repeated here so a steward freezes knowingly. It gates nothing (D8). -->
-				<div class="border-border rounded-(--radius-control) border px-3 py-3">
-					<PassChecklist
-						checklist={data.round.checklist}
-						rule={data.rule}
-						{slug}
-						headingId="freeze-to-pass"
-					/>
-				</div>
-			{/if}
-
-			{#if data.wouldBeProvisional}
-				<p
-					class="border-attention/40 bg-attention-subtle text-fg rounded-(--radius-control) border px-3 py-2"
-				>
-					Your Decision Matrix isn't adopted yet. This will be recorded as
-					<strong>Provisional</strong> and listed for ratification later.
-				</p>
-			{/if}
-
-			<input type="hidden" name="idempotencyKey" value={data.idempotencyKey} />
-			<!-- The version the steward read, carried to the record. -->
-			<input type="hidden" name="proposalPostId" value={proposal.id} />
-			<TextField id="title" name="title" label="Title" value={data.thread.title} required />
-
-			<fieldset class="flex flex-wrap gap-x-3">
-				<legend class="text-fg mb-1 font-medium">{m.freeze_type_legend()}</legend>
-				{#each DECISION_TYPES as type (type.value)}
-					<label class="flex min-h-11 items-center gap-2">
-						<input
-							type="radio"
-							name="type"
-							value={type.value}
-							checked={type.value === data.freezeType}
-						/>
-						<span>{type.label()}</span>
-					</label>
-				{/each}
-				{#if data.freezeType === 'constitutional'}
-					<p class="text-fg-muted text-meta w-full">{m.freeze_type_layer0_note()}</p>
-				{/if}
-			</fieldset>
-
-			<div class="grid gap-3 sm:grid-cols-2">
-				<TextField
-					id="mechanism"
-					name="mechanism"
-					label="Mechanism"
-					value={data.round ? data.round.tally.mechanism : ''}
-					required
-				/>
-				<TextField id="threshold" name="threshold" label="Threshold" />
-				<TextField
-					id="tallyPresent"
-					name="tallyPresent"
-					label="Number present"
-					inputmode="numeric"
-					value={data.round ? String(data.round.tally.responded) : ''}
-				/>
-				<TextField
-					id="tallyFor"
-					name="tallyFor"
-					label="In favour"
-					inputmode="numeric"
-					value={data.round ? String(data.round.tally.consent) : ''}
-				/>
-			</div>
-
-			{#if data.members.length > 0}
-				<!--
-					Every current member, those who answered this version already ticked —
-					the room is not always the round, and someone who was there without
-					answering is still someone who was there. The service refuses anyone
-					who is not a current member here. Consent to be named is per person: no
-					community-level setting may publish somebody who did not agree
-					(`docs/03` §10).
-				-->
-				<fieldset class="border-border rounded-(--radius-control) border p-3">
-					<legend class="text-fg px-1 font-medium">Who was present</legend>
-					<ul class="flex flex-col gap-1">
-						{#each data.members as person (person.membershipId)}
-							<li class="flex flex-wrap items-center gap-x-4">
-								<label class="flex min-h-11 items-center gap-2">
-									<input
-										type="checkbox"
-										name="attendee"
-										value={person.membershipId}
-										checked={answered.has(person.membershipId)}
-									/>
-									<span>{person.name}</span>
-								</label>
-								<label class="text-fg-secondary text-meta flex min-h-11 items-center gap-2">
-									<input type="checkbox" name="attendeePublish" value={person.membershipId} />
-									may be named outside the community
-								</label>
-							</li>
-						{/each}
-					</ul>
-				</fieldset>
-			{/if}
-
-			<div class="grid gap-3 sm:grid-cols-2">
-				<TextField
-					id="reviewDueAt"
-					name="reviewDueAt"
-					label="Review date"
-					type="date"
-					hint={`Optional — when this should be looked at again. A day in ${data.communityTimeZone} time.`}
-				/>
-			</div>
-
-			<label for="rationale" class="text-fg font-medium">
-				Rationale — why this, and what it replaces
-			</label>
-			<textarea
-				id="rationale"
-				name="rationale"
-				rows="3"
-				class="border-border bg-raised text-fg rounded-(--radius-control) border p-2"></textarea>
-
-			{#if errorFor('freeze')}<p role="alert" class="text-danger">{errorFor('freeze')}</p>{/if}
-		</div>
-
-		<!-- Always on screen while the form above it scrolls. -->
-		<div class="border-border bg-surface flex flex-none items-center gap-3 border-t px-4 py-3">
-			<Button type="submit" variant="primary" icon={IconGavel}>Record decision</Button>
-			{#if hydrated}
-				<button
-					type="button"
-					class="text-fg-secondary hover:text-fg min-h-11 cursor-pointer px-2 underline underline-offset-2"
-					onclick={() => (freezeOpen = false)}>{m.freeze_cancel()}</button
-				>
-			{:else}
-				<a
-					href="?v={proposal.version}"
-					class="text-fg-secondary hover:text-fg inline-flex min-h-11 items-center px-2 underline underline-offset-2"
-					>{m.freeze_cancel()}</a
-				>
-			{/if}
-		</div>
-	</form>
-{/snippet}
 
 {#if hydrated && canFreezeNow && data.proposal}
 	{@const proposal = data.proposal}
@@ -427,7 +265,13 @@
 						<IconX class="h-4 w-4" aria-hidden="true" />
 					</Dialog.Close>
 				</div>
-				{@render freezeForm(proposal)}
+				<FreezeForm
+					{data}
+					{proposal}
+					error={errorFor('freeze')}
+					{hydrated}
+					onCancel={() => (freezeOpen = false)}
+				/>
 			</Dialog.Content>
 		</Dialog.Portal>
 	</Dialog.Root>
@@ -499,7 +343,13 @@
 			<h2 id="freeze-heading" class="text-section px-4 pt-4 font-medium">
 				Freeze v{data.proposal.version} into a decision
 			</h2>
-			{@render freezeForm(data.proposal)}
+			<FreezeForm
+				{data}
+				proposal={data.proposal}
+				error={errorFor('freeze')}
+				{hydrated}
+				onCancel={() => (freezeOpen = false)}
+			/>
 		</section>
 	{/if}
 
@@ -874,96 +724,106 @@
 				role="region"
 				tabindex="0"
 				aria-label="The proposal on the table"
-				class="flex min-h-0 flex-1 flex-col gap-4 px-4 py-4 lg:overflow-y-auto"
+				class="divide-border flex min-h-0 flex-1 flex-col divide-y lg:overflow-y-auto"
 			>
 				{#if !data.proposal}
-					<!--
+					<div class="flex flex-col gap-4 px-4 py-4">
+						<!--
 						The rail before anybody has proposed anything. A slot, not a second
 						text area — the thread can run as long as it needs to.
 					-->
-					<div class="border-border rounded-(--radius-card) border border-dashed p-4">
-						<p class="text-fg font-medium">No proposal on the table</p>
-						<p class="text-fg-secondary mt-2">
-							When somebody is ready to write the rule itself, it goes here — one text, versioned,
-							and responses attach to the version they were given.
+						<div class="border-border rounded-(--radius-card) border border-dashed p-4">
+							<p class="text-fg font-medium">No proposal on the table</p>
+							<p class="text-fg-secondary mt-2">
+								When somebody is ready to write the rule itself, it goes here — one text, versioned,
+								and responses attach to the version they were given.
+							</p>
+							{#if data.can.propose}
+								<div class="mt-3 flex flex-wrap items-center gap-3">
+									<a
+										href={modeHref('revise')}
+										class="bg-accent-solid hover:bg-accent-solid-hover inline-flex items-center gap-1.5 rounded-(--radius-control) px-3 py-1.5 font-medium text-white"
+										>Write a proposal</a
+									>
+									{#if data.assist}
+										<form method="POST" action="?/suggest" use:enhance>
+											<input type="hidden" name="kind" value="draft" />
+											<button
+												type="submit"
+												class="text-fg-secondary hover:text-fg text-meta cursor-pointer underline underline-offset-2"
+												>✦ Draft one from the thread</button
+											>
+										</form>
+									{/if}
+								</div>
+							{/if}
+						</div>
+						<p class="text-fg-muted text-meta">
+							The linter, the version list and the response tallies appear here as soon as there is
+							a text to run them against.
 						</p>
-						{#if data.can.propose}
-							<div class="mt-3 flex flex-wrap items-center gap-3">
-								<a
-									href={modeHref('revise')}
-									class="bg-accent-solid hover:bg-accent-solid-hover inline-flex items-center gap-1.5 rounded-(--radius-control) px-3 py-1.5 font-medium text-white"
-									>Write a proposal</a
-								>
-								{#if data.assist}
-									<form method="POST" action="?/suggest" use:enhance>
-										<input type="hidden" name="kind" value="draft" />
-										<button
-											type="submit"
-											class="text-fg-secondary hover:text-fg text-meta cursor-pointer underline underline-offset-2"
-											>✦ Draft one from the thread</button
-										>
-									</form>
-								{/if}
-							</div>
-						{/if}
 					</div>
-					<p class="text-fg-muted text-meta">
-						The linter, the version list and the response tallies appear here as soon as there is a
-						text to run them against.
-					</p>
 				{:else}
-					{#if data.laterVersion}
-						<p
-							class="border-attention/40 bg-attention-subtle text-fg rounded-(--radius-control) border px-3 py-2"
-						>
-							You are looking at v{data.proposal.version}. v{data.laterVersion} is the later version.
-						</p>
-					{/if}
+					<!-- ── 1 · Read ───────────────────────────────────────── -->
+					<RailStep
+						number={stepOf('read')}
+						headingId="rail-read"
+						heading={m.rail_read_heading({ version: data.proposal.version ?? 0 })}
+						purpose={m.rail_read_purpose()}
+						class="px-4 py-4"
+					>
+						{#if data.laterVersion}
+							<p
+								class="border-attention/40 bg-attention-subtle text-fg rounded-(--radius-control) border px-3 py-2"
+							>
+								You are looking at v{data.proposal.version}. v{data.laterVersion} is the later version.
+							</p>
+						{/if}
 
-					{#if data.comparison}
-						<!--
+						{#if data.comparison}
+							<!--
 							What the revision did, word by word. A reader deciding whether to
 							re-agree needs to see the change, not re-read the whole text and
 							hope they spot it.
 						-->
-						<section class="border-border rounded-(--radius-card) border px-3 py-3">
-							<div class="flex flex-wrap items-baseline gap-2">
-								<h3 class="text-fg font-medium">
-									v{data.comparison.fromVersion} → v{data.proposal.version}
-								</h3>
-								<span class="flex-1"></span>
-								<a
-									href="?v={data.proposal.version}"
-									class="text-fg-secondary hover:text-fg underline underline-offset-2">Close</a
-								>
-							</div>
-							<p class="mt-2 leading-relaxed">
-								{#each diffWords(data.comparison.from, data.comparison.to) as part, i (i)}
-									{#if part.kind === 'added'}
-										<ins class="bg-accent-subtle text-fg no-underline">{part.text}</ins>
-									{:else if part.kind === 'removed'}
-										<del class="text-fg-muted">{part.text}</del>
-									{:else}
-										<span>{part.text}</span>
-									{/if}
-								{/each}
-							</p>
-						</section>
-					{:else}
-						<Markdown blocks={data.proposal.body} />
-						<UnresolvedMentions names={data.proposal.unmentioned} />
-					{/if}
+							<section class="border-border rounded-(--radius-card) border px-3 py-3">
+								<div class="flex flex-wrap items-baseline gap-2">
+									<h4 class="text-fg font-medium">
+										v{data.comparison.fromVersion} → v{data.proposal.version}
+									</h4>
+									<span class="flex-1"></span>
+									<a
+										href="?v={data.proposal.version}"
+										class="text-fg-secondary hover:text-fg underline underline-offset-2">Close</a
+									>
+								</div>
+								<p class="mt-2 leading-relaxed">
+									{#each diffWords(data.comparison.from, data.comparison.to) as part, i (i)}
+										{#if part.kind === 'added'}
+											<ins class="bg-accent-subtle text-fg no-underline">{part.text}</ins>
+										{:else if part.kind === 'removed'}
+											<del class="text-fg-muted">{part.text}</del>
+										{:else}
+											<span>{part.text}</span>
+										{/if}
+									{/each}
+								</p>
+							</section>
+						{:else}
+							<Markdown blocks={data.proposal.body} />
+							<UnresolvedMentions names={data.proposal.unmentioned} />
+						{/if}
 
-					{#if data.previousVersion !== null && !data.comparison}
-						<a
-							href="?v={data.proposal.version}&compare=1"
-							class="text-fg-secondary hover:text-fg self-start underline underline-offset-2"
-							>Compare v{data.previousVersion} → v{data.proposal.version}</a
-						>
-					{/if}
+						{#if data.previousVersion !== null && !data.comparison}
+							<a
+								href="?v={data.proposal.version}&compare=1"
+								class="text-fg-secondary hover:text-fg self-start underline underline-offset-2"
+								>Compare v{data.previousVersion} → v{data.proposal.version}</a
+							>
+						{/if}
 
-					{#if data.can.setCurrent && !data.proposal.isCurrent}
-						<!--
+						{#if data.can.setCurrent && !data.proposal.isCurrent}
+							<!--
 							Putting an earlier version back on the table.
 							`openspec/changes/movable-current-proposal`.
 
@@ -973,103 +833,111 @@
 							that is running, because closing somebody's live round is not
 							something a button labelled "put this back" announces on its own.
 						-->
-						<form
-							method="POST"
-							action="?/setCurrent"
-							class="border-border rounded-(--radius-card) border px-3 py-3"
-							use:enhance
-						>
-							<input type="hidden" name="proposalPostId" value={data.proposal.id} />
-							<h3 class="text-fg font-medium">Put v{data.proposal.version} back on the table</h3>
-							<p class="text-fg-muted text-meta mt-1">
-								The community would be asked about v{data.proposal.version} again, with the responses
-								it already has.
-								{#if data.currentVersion !== null}
-									Any round open on v{data.currentVersion} closes, and its responses stay with it.
-								{/if}
-								{#if data.round?.closesAt !== null && data.round?.closesAt !== undefined && data.round.closesAt <= data.now}
-									<!--
-										Said before the click, not discovered after. A deadline
-										that has gone cannot be met, and leaving it on would have
-										the round close itself again on the next page view.
-									-->
-									Its deadline has passed, so the round comes back without one.
-								{/if}
-							</p>
-							<label for="move-reason" class="sr-only">Why</label>
-							<input
-								id="move-reason"
-								name="reason"
-								placeholder="Why — optional, and it goes in the thread…"
-								class="border-border bg-bg text-fg mt-2 w-full rounded-(--radius-control) border px-2 py-1.5"
-							/>
-							<Button type="submit" variant="secondary" icon={IconArrowBackUp} class="mt-2">
-								Put v{data.proposal.version} back on the table
-							</Button>
-							<!--
-								A refusal is a sentence, not a button that does nothing: a
-								round that ran out of time, or one everybody has answered,
-								cannot come back, and the steward has to hear why.
-							-->
-							{#if errorFor('setCurrent')}<p role="alert" class="text-danger mt-2">
-									{errorFor('setCurrent')}
-								</p>{/if}
-						</form>
-					{/if}
-
-					{#if data.can.requestMove && !data.proposal.isCurrent && data.thread.status !== 'abandoned'}
-						<!--
-							Asking for this version back. Anybody may ask; a steward answers,
-							from the request in the thread (D10). Asking moves nothing.
-						-->
-						{#if myOpenRequest}
-							<p
-								class="border-border text-fg-secondary text-meta rounded-(--radius-card) border px-3 py-3"
-							>
-								{m.move_you_asked({ version: myOpenRequest.targetVersion ?? 0 })}
-								<a
-									href="?v={data.proposal.version}#post-{myOpenRequest.postId}"
-									class="text-fg underline underline-offset-2">{m.move_see_request()}</a
-								>
-							</p>
-						{:else}
 							<form
 								method="POST"
-								action="?/requestMove"
+								action="?/setCurrent"
 								class="border-border rounded-(--radius-card) border px-3 py-3"
 								use:enhance
 							>
 								<input type="hidden" name="proposalPostId" value={data.proposal.id} />
-								<input type="hidden" name="v" value={data.proposal.version} />
-								<h3 class="text-fg font-medium">
-									{m.move_ask_heading({ version: data.proposal.version ?? 0 })}
-								</h3>
-								<p class="text-fg-muted text-meta mt-1">{m.move_ask_hint()}</p>
-								<label for="ask-reason" class="text-fg mt-2 block">{m.move_ask_why()}</label>
-								<textarea
-									id="ask-reason"
+								<h4 class="text-fg font-medium">Put v{data.proposal.version} back on the table</h4>
+								<p class="text-fg-muted text-meta mt-1">
+									The community would be asked about v{data.proposal.version} again, with the responses
+									it already has.
+									{#if data.currentVersion !== null}
+										Any round open on v{data.currentVersion} closes, and its responses stay with it.
+									{/if}
+									{#if data.round?.closesAt !== null && data.round?.closesAt !== undefined && data.round.closesAt <= data.now}
+										<!--
+										Said before the click, not discovered after. A deadline
+										that has gone cannot be met, and leaving it on would have
+										the round close itself again on the next page view.
+									-->
+										Its deadline has passed, so the round comes back without one.
+									{/if}
+								</p>
+								<label for="move-reason" class="sr-only">Why</label>
+								<input
+									id="move-reason"
 									name="reason"
-									rows="2"
-									required
-									class="border-border bg-bg text-fg mt-1 w-full rounded-(--radius-control) border p-2"
-								></textarea>
+									placeholder="Why — optional, and it goes in the thread…"
+									class="border-border bg-bg text-fg mt-2 w-full rounded-(--radius-control) border px-2 py-1.5"
+								/>
 								<Button type="submit" variant="secondary" icon={IconArrowBackUp} class="mt-2">
-									{m.move_ask_submit({ version: data.proposal.version ?? 0 })}
+									Put v{data.proposal.version} back on the table
 								</Button>
-								{#if errorFor('requestMove')}<p role="alert" class="text-danger mt-2">
-										{errorFor('requestMove')}
+								<!--
+								A refusal is a sentence, not a button that does nothing: a
+								round that ran out of time, or one everybody has answered,
+								cannot come back, and the steward has to hear why.
+							-->
+								{#if errorFor('setCurrent')}<p role="alert" class="text-danger mt-2">
+										{errorFor('setCurrent')}
 									</p>{/if}
 							</form>
 						{/if}
-					{/if}
 
-					<!-- ── Responses to this version ──────────────────────── -->
-					<section class="border-border rounded-(--radius-card) border" aria-labelledby="responses">
-						<div class="border-border flex flex-wrap items-baseline gap-2 border-b px-3 py-2">
-							<h3 id="responses" class="text-fg font-medium">
-								Responses to v{data.proposal.version}
-							</h3>
-							<span class="flex-1"></span>
+						{#if data.can.requestMove && !data.proposal.isCurrent && data.thread.status !== 'abandoned'}
+							<!--
+							Asking for this version back. Anybody may ask; a steward answers,
+							from the request in the thread (D10). Asking moves nothing.
+						-->
+							{#if myOpenRequest}
+								<p
+									class="border-border text-fg-secondary text-meta rounded-(--radius-card) border px-3 py-3"
+								>
+									{m.move_you_asked({ version: myOpenRequest.targetVersion ?? 0 })}
+									<a
+										href="?v={data.proposal.version}#post-{myOpenRequest.postId}"
+										class="text-fg underline underline-offset-2">{m.move_see_request()}</a
+									>
+								</p>
+							{:else}
+								<form
+									method="POST"
+									action="?/requestMove"
+									class="border-border rounded-(--radius-card) border px-3 py-3"
+									use:enhance
+								>
+									<input type="hidden" name="proposalPostId" value={data.proposal.id} />
+									<input type="hidden" name="v" value={data.proposal.version} />
+									<h4 class="text-fg font-medium">
+										{m.move_ask_heading({ version: data.proposal.version ?? 0 })}
+									</h4>
+									<p class="text-fg-muted text-meta mt-1">{m.move_ask_hint()}</p>
+									<label for="ask-reason" class="text-fg mt-2 block">{m.move_ask_why()}</label>
+									<textarea
+										id="ask-reason"
+										name="reason"
+										rows="2"
+										required
+										class="border-border bg-bg text-fg mt-1 w-full rounded-(--radius-control) border p-2"
+									></textarea>
+									<Button type="submit" variant="secondary" icon={IconArrowBackUp} class="mt-2">
+										{m.move_ask_submit({ version: data.proposal.version ?? 0 })}
+									</Button>
+									{#if errorFor('requestMove')}<p role="alert" class="text-danger mt-2">
+											{errorFor('requestMove')}
+										</p>{/if}
+								</form>
+							{/if}
+						{/if}
+					</RailStep>
+
+					<!-- ── 2 · Respond ────────────────────────────────────── -->
+					<!--
+						Objections live here too: they are responses, and the open ones
+						carry their own acts (reply, amend, resolve) next to the form that
+						raised them.
+					-->
+					<RailStep
+						number={stepOf('respond')}
+						headingId="responses"
+						heading={m.rail_respond_heading({ version: data.proposal.version ?? 0 })}
+						purpose={m.rail_respond_purpose()}
+						class="px-4 py-4"
+					>
+						{#snippet aside()}
 							{#if data.round}
 								<span class="text-fg-secondary text-meta" data-tabular>
 									{data.round.tally.responded} of {data.round.tally.eligible}
@@ -1077,14 +945,14 @@
 							{:else}
 								<span class="text-fg-muted text-meta">nobody yet</span>
 							{/if}
-						</div>
+						{/snippet}
 
 						{#if data.round?.status === 'open' && data.round.closesAt !== null}
 							<!--
 								A deadline, so it names its zone (the time-display spec), and the
 								days left, so nobody has to do the arithmetic.
 							-->
-							<p class="text-fg-secondary text-meta px-3 pt-2" data-tabular>
+							<p class="text-fg-secondary text-meta" data-tabular>
 								{m.round_closes({
 									when: clock.deadline(data.round.closesAt),
 									left: left(data.round.closesAt)
@@ -1097,7 +965,7 @@
 								The tally in one bar and one line of words, and a single way to
 								the names and reasons: the card for this version in the thread.
 							-->
-							<div class="flex flex-col gap-2 px-3 py-3">
+							<div class="flex flex-col gap-2">
 								<span
 									class="bg-border flex h-1.5 gap-px overflow-hidden rounded-full"
 									aria-hidden="true"
@@ -1133,12 +1001,7 @@
 						{/if}
 
 						{#if data.can.respond && data.proposal.isCurrent && data.proposal.state === 'open' && (!data.round || data.round.status === 'open')}
-							<form
-								method="POST"
-								action="?/respond"
-								class="border-border flex flex-col gap-2 border-t px-3 py-3"
-								use:enhance
-							>
+							<form method="POST" action="?/respond" class="flex flex-col gap-2" use:enhance>
 								<input type="hidden" name="proposalPostId" value={data.proposal.id} />
 								{#if data.round?.mine}
 									{@const mine = data.round.mine}
@@ -1198,7 +1061,7 @@
 							taught that a version holds one round, quietly opened a second
 							one whose answers no screen ever read.
 						-->
-							<p class="border-border text-fg-muted text-meta border-t px-3 py-2">
+							<p class="text-fg-muted text-meta">
 								The round on v{data.proposal.version} reached its deadline, so it takes no more responses.
 								It can still be recorded.
 							</p>
@@ -1208,13 +1071,13 @@
 								newest version" the moment a steward could put an earlier one back,
 								so the line names the version actually being asked about.
 							-->
-							<p class="border-border text-fg-muted text-meta border-t px-3 py-2">
+							<p class="text-fg-muted text-meta">
 								v{data.currentVersion} is the version on the table, so this one takes no more responses.
 							</p>
 						{/if}
 
 						{#if data.previousTally && data.previousTally.responded > 0}
-							<p class="border-border text-fg-muted text-meta border-t px-3 py-2">
+							<p class="text-fg-muted text-meta">
 								v{data.previousTally.version} held {data.previousTally.consent}
 								{data.previousTally.consent === 1 ? 'consent' : 'consents'} — not carried, the text changed.
 							</p>
@@ -1226,7 +1089,7 @@
 								Before anyone has answered, setting it opens the round (D7). A
 								<details>, so it is one tap away and works with no JavaScript.
 							-->
-							<details class="border-border border-t px-3" open={errorFor('closing') !== undefined}>
+							<details open={errorFor('closing') !== undefined}>
 								<summary
 									class="text-fg-secondary hover:text-fg text-meta flex min-h-11 cursor-pointer items-center"
 									>{data.round?.closesAt != null
@@ -1264,203 +1127,232 @@
 								</form>
 							</details>
 						{/if}
-					</section>
 
-					{#if data.round && data.round.status === 'open' && data.proposal.isCurrent}
-						<PassChecklist
-							checklist={data.round.checklist}
-							rule={data.rule}
-							{slug}
-							headingId="to-pass"
-						/>
-					{/if}
-
-					{#if data.proposal.objections.some((objection) => objection.state === 'open')}
-						<!--
+						{#if data.proposal.objections.some((objection) => objection.state === 'open')}
+							<!--
 							Each open objection as the thing it is: a person, what they said,
 							and what can be done about it — answer them, amend the text, resolve
 							it with a note (for whoever may), or withdraw it (for the person who
 							raised it). Tinted, because an open objection is the one thing on
 							this panel nobody should miss. D9.
 						-->
-						<section class="flex flex-col gap-3" aria-labelledby="open-objections">
-							<h3 id="open-objections" class="text-fg font-medium">Open objections</h3>
-							{#each data.proposal.objections.filter((o) => o.state === 'open') as objection (objection.id)}
-								{@const said = data.posts.find((entry) => entry.id === objection.postId)}
-								{@const answered = objection.postId ? repliesTo(objection.postId).length : 0}
-								<article
-									class="border-danger/40 bg-danger/5 rounded-(--radius-card) border px-3 py-3"
-								>
-									<p class="flex flex-wrap items-center gap-x-2 gap-y-1">
-										<span
-											class="bg-danger-subtle text-fg text-meta flex h-6 w-6 flex-none items-center justify-center rounded-full font-medium"
-											aria-hidden="true">{said?.author.initials ?? '!'}</span
-										>
-										<span class="text-fg font-medium"
-											>{m.objection_objects({ who: objection.raisedBy })}</span
-										>
-										<span class="text-fg-muted text-meta">{day(objection.raisedAt)}</span>
-										<span class="flex-1"></span>
-										<span
-											class="border-danger/40 text-fg-secondary text-meta rounded-(--radius-control) border px-1.5"
-											>open · {answered} {answered === 1 ? 'reply' : 'replies'}</span
-										>
-									</p>
-									<p class="text-fg mt-2">“{objection.reason}”</p>
-									<div class="mt-3 flex flex-wrap items-center gap-2">
-										{#if objection.postId && replyHref(objection.postId)}
-											<a
-												href={replyHref(objection.postId)}
-												class="border-border-strong text-fg hover:bg-raised text-meta inline-flex min-h-11 items-center rounded-(--radius-control) border px-3"
-												>Reply</a
+							<section class="flex flex-col gap-3" aria-labelledby="open-objections">
+								<h4 id="open-objections" class="text-fg font-medium">Open objections</h4>
+								{#each data.proposal.objections.filter((o) => o.state === 'open') as objection (objection.id)}
+									{@const said = data.posts.find((entry) => entry.id === objection.postId)}
+									{@const answered = objection.postId ? repliesTo(objection.postId).length : 0}
+									<article
+										class="border-danger/40 bg-danger/5 rounded-(--radius-card) border px-3 py-3"
+									>
+										<p class="flex flex-wrap items-center gap-x-2 gap-y-1">
+											<span
+												class="bg-danger-subtle text-fg text-meta flex h-6 w-6 flex-none items-center justify-center rounded-full font-medium"
+												aria-hidden="true">{said?.author.initials ?? '!'}</span
 											>
-										{/if}
-										{#if data.can.propose}
-											<a
-												href="?v={data.proposal.version}&mode=revise&amend={objection.id}#composer"
-												class="border-border-strong text-fg hover:bg-raised text-meta inline-flex min-h-11 items-center rounded-(--radius-control) border px-3"
-												>{m.objection_amend()}</a
+											<span class="text-fg font-medium"
+												>{m.objection_objects({ who: objection.raisedBy })}</span
 											>
-										{/if}
-										{#if objection.mine}
-											<form method="POST" action="?/resolveObjection" use:enhance>
-												<input type="hidden" name="objectionId" value={objection.id} />
-												<input type="hidden" name="state" value="withdrawn" />
-												<button
-													type="submit"
-													class="text-fg-secondary hover:text-fg text-meta inline-flex min-h-11 cursor-pointer items-center px-2 underline underline-offset-2"
-													>{m.objection_withdraw()}</button
+											<span class="text-fg-muted text-meta">{day(objection.raisedAt)}</span>
+											<span class="flex-1"></span>
+											<span
+												class="border-danger/40 text-fg-secondary text-meta rounded-(--radius-control) border px-1.5"
+												>open · {answered} {answered === 1 ? 'reply' : 'replies'}</span
+											>
+										</p>
+										<p class="text-fg mt-2">“{objection.reason}”</p>
+										<div class="mt-3 flex flex-wrap items-center gap-2">
+											{#if objection.postId && replyHref(objection.postId)}
+												<a
+													href={replyHref(objection.postId)}
+													class="border-border-strong text-fg hover:bg-raised text-meta inline-flex min-h-11 items-center rounded-(--radius-control) border px-3"
+													>Reply</a
 												>
-											</form>
-										{/if}
-									</div>
-									{#if data.can.resolveObjection}
-										<!--
+											{/if}
+											{#if data.can.propose}
+												<a
+													href="?v={data.proposal
+														.version}&mode=revise&amend={objection.id}#composer"
+													class="border-border-strong text-fg hover:bg-raised text-meta inline-flex min-h-11 items-center rounded-(--radius-control) border px-3"
+													>{m.objection_amend()}</a
+												>
+											{/if}
+											{#if objection.mine}
+												<form method="POST" action="?/resolveObjection" use:enhance>
+													<input type="hidden" name="objectionId" value={objection.id} />
+													<input type="hidden" name="state" value="withdrawn" />
+													<button
+														type="submit"
+														class="text-fg-secondary hover:text-fg text-meta inline-flex min-h-11 cursor-pointer items-center px-2 underline underline-offset-2"
+														>{m.objection_withdraw()}</button
+													>
+												</form>
+											{/if}
+										</div>
+										{#if data.can.resolveObjection}
+											<!--
 											Addressed or overruled, always with a note: the register
 											keeps it beside the objection forever, and "addressed" with
 											nothing after it is one person's word against another's.
 										-->
-										<details class="mt-2">
-											<summary
-												class="text-fg-secondary hover:text-fg text-meta flex min-h-11 cursor-pointer items-center"
-												>{m.objection_resolve()}</summary
-											>
-											<form
-												method="POST"
-												action="?/resolveObjection"
-												class="flex flex-col gap-2"
-												use:enhance
-											>
-												<input type="hidden" name="objectionId" value={objection.id} />
-												<label for="note-{objection.id}" class="text-fg">{m.objection_note()}</label
+											<details class="mt-2">
+												<summary
+													class="text-fg-secondary hover:text-fg text-meta flex min-h-11 cursor-pointer items-center"
+													>{m.objection_resolve()}</summary
 												>
-												<textarea
-													id="note-{objection.id}"
-													name="note"
-													rows="2"
-													required
-													class="border-border bg-bg text-fg rounded-(--radius-control) border p-2"
-												></textarea>
-												<div class="flex flex-wrap gap-2">
-													<button
-														type="submit"
-														name="state"
-														value="addressed"
-														class="border-border-strong text-fg hover:bg-raised text-meta inline-flex min-h-11 cursor-pointer items-center rounded-(--radius-control) border px-3"
-														>{m.objection_mark_addressed()}</button
+												<form
+													method="POST"
+													action="?/resolveObjection"
+													class="flex flex-col gap-2"
+													use:enhance
+												>
+													<input type="hidden" name="objectionId" value={objection.id} />
+													<label for="note-{objection.id}" class="text-fg"
+														>{m.objection_note()}</label
 													>
-													<button
-														type="submit"
-														name="state"
-														value="overruled"
-														class="border-border-strong text-fg hover:bg-raised text-meta inline-flex min-h-11 cursor-pointer items-center rounded-(--radius-control) border px-3"
-														>{m.objection_overrule()}</button
-													>
-												</div>
-											</form>
-										</details>
-									{/if}
-								</article>
-							{/each}
-							{#if errorFor('object')}<p role="alert" class="text-danger">
-									{errorFor('object')}
-								</p>{/if}
-						</section>
-					{/if}
-
-					{#if resolvedObjections.length > 0}
-						<!-- Resolved, and still readable: who resolved it, how, and why. -->
-						<section aria-labelledby="resolved-objections">
-							<h3 id="resolved-objections" class="text-fg-secondary text-meta font-medium">
-								{m.objection_resolved_heading()}
-							</h3>
-							<ul class="mt-2 flex flex-col gap-2">
-								{#each resolvedObjections as objection (objection.id)}
-									<li class="border-border text-meta border-l-2 pl-3">
-										<p class="text-fg-secondary">
-											{objection.raisedBy}: “{objection.reason}”
-										</p>
-										<p class="text-fg-muted mt-0.5">
-											{objection.state === 'withdrawn'
-												? m.objection_withdrawn()
-												: objection.state === 'addressed'
-													? m.objection_addressed_by({ who: objection.resolvedBy ?? '' })
-													: m.objection_overruled_by({
-															who: objection.resolvedBy ?? ''
-														})}{#if objection.resolvedAt}&nbsp;· {day(objection.resolvedAt)}{/if}
-										</p>
-										{#if objection.resolutionNote}
-											<p class="text-fg mt-0.5">{objection.resolutionNote}</p>
+													<textarea
+														id="note-{objection.id}"
+														name="note"
+														rows="2"
+														required
+														class="border-border bg-bg text-fg rounded-(--radius-control) border p-2"
+													></textarea>
+													<div class="flex flex-wrap gap-2">
+														<button
+															type="submit"
+															name="state"
+															value="addressed"
+															class="border-border-strong text-fg hover:bg-raised text-meta inline-flex min-h-11 cursor-pointer items-center rounded-(--radius-control) border px-3"
+															>{m.objection_mark_addressed()}</button
+														>
+														<button
+															type="submit"
+															name="state"
+															value="overruled"
+															class="border-border-strong text-fg hover:bg-raised text-meta inline-flex min-h-11 cursor-pointer items-center rounded-(--radius-control) border px-3"
+															>{m.objection_overrule()}</button
+														>
+													</div>
+												</form>
+											</details>
 										{/if}
-									</li>
+									</article>
 								{/each}
-							</ul>
-						</section>
+								{#if errorFor('object')}<p role="alert" class="text-danger">
+										{errorFor('object')}
+									</p>{/if}
+							</section>
+						{/if}
+
+						{#if resolvedObjections.length > 0}
+							<!-- Resolved, and still readable: who resolved it, how, and why. -->
+							<section aria-labelledby="resolved-objections">
+								<h3 id="resolved-objections" class="text-fg-secondary text-meta font-medium">
+									{m.objection_resolved_heading()}
+								</h3>
+								<ul class="mt-2 flex flex-col gap-2">
+									{#each resolvedObjections as objection (objection.id)}
+										<li class="border-border text-meta border-l-2 pl-3">
+											<p class="text-fg-secondary">
+												{objection.raisedBy}: “{objection.reason}”
+											</p>
+											<p class="text-fg-muted mt-0.5">
+												{objection.state === 'withdrawn'
+													? m.objection_withdrawn()
+													: objection.state === 'addressed'
+														? m.objection_addressed_by({ who: objection.resolvedBy ?? '' })
+														: m.objection_overruled_by({
+																who: objection.resolvedBy ?? ''
+															})}{#if objection.resolvedAt}&nbsp;· {day(objection.resolvedAt)}{/if}
+											</p>
+											{#if objection.resolutionNote}
+												<p class="text-fg mt-0.5">{objection.resolutionNote}</p>
+											{/if}
+										</li>
+									{/each}
+								</ul>
+							</section>
+						{/if}
+					</RailStep>
+
+					{#if passShown && data.round}
+						<!-- ── 3 · To pass ──────────────────────────────────── -->
+						<RailStep
+							number={stepOf('pass')}
+							headingId="to-pass"
+							heading={m.pass_heading()}
+							class="px-4 py-4"
+						>
+							<PassChecklist checklist={data.round.checklist} rule={data.rule} {slug} headless />
+						</RailStep>
 					{/if}
 
-					{#if data.proposal.linter}
-						<LinterPanel
-							result={data.proposal.linter}
-							heading="Linter on v{data.proposal.version}"
-						/>
-					{:else}
-						<!--
-							A version written before proposals were linted on write. There is
-							nothing to re-run it from here — a new version gets its own result.
-						-->
-						<LinterNotRun canRun={false} />
-					{/if}
+					<!-- ── 4 · Check ──────────────────────────────────────── -->
+					<RailStep
+						number={stepOf('check')}
+						headingId="linter-heading"
+						heading="Linter on v{data.proposal.version}"
+						purpose={m.linter_advice()}
+						class="px-4 py-4"
+					>
+						{#if data.proposal.linter}
+							<LinterPanel result={data.proposal.linter} headless collapsible />
+						{:else}
+							<!--
+								A version written before proposals were linted on write. There is
+								nothing to re-run it from here — a new version gets its own result.
+							-->
+							<LinterNotRun canRun={false} />
+						{/if}
+					</RailStep>
 				{/if}
 			</div>
 
-			<!-- ── The freeze ───────────────────────────────────────────── -->
-			{#if data.proposal && data.can.freeze && data.proposal.state === 'open'}
-				<div class="border-border flex-none border-t px-4 py-3">
-					<!--
+			<!-- ── 5 · Record ─────────────────────────────────────────────── -->
+			{#if canFreezeNow && data.proposal}
+				<!--
+					Pinned rather than scrolled to: the last step, and the one a steward
+					comes back for. It carries the same marker as the others so it reads
+					as a step and not a stray button.
+				-->
+				<section
+					class="border-border flex flex-none flex-col gap-2 border-t px-4 py-3"
+					aria-labelledby="rail-record"
+					data-step={stepOf('record')}
+				>
+					<div class="flex flex-wrap items-center gap-x-2.5 gap-y-2">
+						<span
+							class="border-border-strong text-fg-secondary text-meta flex h-5 w-5 flex-none items-center justify-center rounded-full border"
+							aria-hidden="true"
+							data-tabular>{stepOf('record')}</span
+						>
+						<h3 id="rail-record" class="text-fg font-medium">{m.rail_record_heading()}</h3>
+						<span class="flex-1"></span>
+						<!--
 						A link to the server's own way of opening the form, so it works with
 						no JavaScript; with it, the sheet opens in place.
 					-->
-					<a
-						href="?v={data.proposal.version}&freeze=1"
-						class={buttonClass('primary')}
-						role="button"
-						onclick={(event) => {
-							event.preventDefault();
-							freezeOpener = event.currentTarget;
-							freezeOpen = true;
-						}}
-						onkeydown={(event) => {
-							// A button answers Space as well as Enter; a link only Enter.
-							if (event.key === ' ') {
+						<a
+							href="?v={data.proposal.version}&freeze=1"
+							class={buttonClass('primary')}
+							role="button"
+							onclick={(event) => {
 								event.preventDefault();
-								event.currentTarget.click();
-							}
-						}}
-					>
-						<IconSnowflake class="h-4 w-4 flex-none" aria-hidden="true" />
-						Freeze v{data.proposal.version}
-					</a>
-					<p class="text-fg-muted text-meta mt-2">
+								freezeOpener = event.currentTarget;
+								freezeOpen = true;
+							}}
+							onkeydown={(event) => {
+								// A button answers Space as well as Enter; a link only Enter.
+								if (event.key === ' ') {
+									event.preventDefault();
+									event.currentTarget.click();
+								}
+							}}
+						>
+							<IconSnowflake class="h-4 w-4 flex-none" aria-hidden="true" />
+							Freeze v{data.proposal.version}
+						</a>
+					</div>
+					<p class="text-fg-muted text-meta">
 						{#if data.round && data.round.tally.unresolvedObjections > 0}
 							<!--
 								Said before the form is submitted, not discovered after. The
@@ -1474,7 +1366,7 @@
 							Recording is a human act with a name on it. A round informs it; it never performs it.
 						{/if}
 					</p>
-				</div>
+				</section>
 			{/if}
 		</aside>
 	</div>

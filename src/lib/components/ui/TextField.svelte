@@ -1,5 +1,7 @@
 <script lang="ts">
 	import type { HTMLInputAttributes } from 'svelte/elements';
+	import type { HelpId } from '#lib/help/registry.ts';
+	import HelpTip from './HelpTip.svelte';
 	import { cn } from './cn.js';
 
 	/**
@@ -19,6 +21,11 @@
 		/** Shown under the field; also the description a screen reader reads. */
 		hint?: string;
 		error?: string;
+		/**
+		 * A `?` beside the label. Outside the `<label>`, so the input's
+		 * accessible name stays the label's words alone.
+		 */
+		help?: HelpId;
 		class?: string;
 	};
 
@@ -27,6 +34,7 @@
 		label,
 		hint = '',
 		error = '',
+		help,
 		class: className = '',
 		type = 'text',
 		...rest
@@ -40,7 +48,14 @@
 </script>
 
 <div class={cn('flex flex-col gap-1.5', className)}>
-	<label for={id} class="text-fg font-medium">{label}</label>
+	{#if help}
+		<div class="flex items-center gap-1.5">
+			<label for={id} class="text-fg font-medium">{label}</label>
+			<HelpTip id={help} />
+		</div>
+	{:else}
+		<label for={id} class="text-fg font-medium">{label}</label>
+	{/if}
 	<input
 		{id}
 		{type}

@@ -1,9 +1,9 @@
 {
-	"total": 209,
+	"total": 206,
 	"files": [
 		{
 			"path": "src/routes/(app)/c/[slug]/discussions/[id]/+page.svelte",
-			"count": 32
+			"count": 27
 		},
 		{
 			"path": "src/routes/(app)/c/[slug]/decisions/+page.svelte",
@@ -87,6 +87,10 @@
 		},
 		{
 			"path": "src/lib/components/GlossaryEntry.svelte",
+			"count": 2
+		},
+		{
+			"path": "src/routes/(app)/c/[slug]/discussions/[id]/_components/FreezeForm.svelte",
 			"count": 2
 		},
 		{

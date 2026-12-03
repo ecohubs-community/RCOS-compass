@@ -98,10 +98,10 @@ test.describe('the core loop, on a fresh community', () => {
 		// confirms rather than afterwards.
 		await expect(form.getByText(/recorded as\s+Provisional/i)).toBeVisible();
 
-		await form.getByLabel('Mechanism').fill('consent');
-		await form.getByLabel('Number present').fill('9');
-		await form.getByLabel('In favour').fill('9');
-		await form.getByLabel('Rationale').fill('Agreed at the Tuesday meeting.');
+		await form.getByLabel('Mechanism', { exact: true }).fill('consent');
+		await form.getByLabel('Number present', { exact: true }).fill('9');
+		await form.getByLabel('In favour', { exact: true }).fill('9');
+		await form.getByLabel(/^Rationale/).fill('Agreed at the Tuesday meeting.');
 		await form.getByRole('button', { name: 'Record decision' }).click();
 
 		// --- what the freeze produced -------------------------------------------
@@ -178,11 +178,12 @@ test.describe('the core loop, on a fresh community', () => {
 		const form = page.getByRole('dialog', { name: 'Freeze v1 into a decision' });
 
 		// The round informs the record and does not write it: the tally arrives
-		// pre-filled, and a person still has to press the button.
-		await expect(form.getByLabel('Number present')).toHaveValue('1');
-		await expect(form.getByLabel('In favour')).toHaveValue('1');
+		// pre-filled, shown as what it is, and a person still has to press the
+		// button.
+		await expect(form.getByLabel('Number present', { exact: true })).toHaveValue('1');
+		await expect(form.getByLabel('In favour', { exact: true })).toHaveValue('1');
+		await expect(form.locator('dl')).toContainText('consent');
 
-		await form.getByLabel('Mechanism').fill('consent');
 		await form.getByRole('button', { name: 'Record decision' }).click();
 
 		await expect(page).toHaveURL(new RegExp(`/c/${slug}/d/DEC-`));
