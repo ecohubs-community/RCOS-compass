@@ -13,8 +13,18 @@
 <main class="border-border bg-surface rounded-(--radius-card) border p-6">
 	<h1 class="text-section font-medium">{m.sign_in_title()}</h1>
 
+	{#if form && 'linkSent' in form}
+		<p
+			role="status"
+			class="border-border bg-raised mt-6 rounded-(--radius-control) border px-3 py-2"
+		>
+			{m.sign_in_link_sent({ email: form.email })}
+		</p>
+	{/if}
+
 	<form
 		method="POST"
+		action="?/password"
 		class="mt-6 flex flex-col gap-4"
 		use:enhance={() => {
 			pending = true;
@@ -54,9 +64,13 @@
 			required
 			error={form?.errors?.password ?? ''}
 		/>
+		<p class="text-fg-muted text-meta">{m.sign_in_link_hint()}</p>
 
 		<Button type="submit" variant="primary" {pending} class="mt-2 w-full">
 			{pending ? m.sign_in_pending() : m.sign_in_submit()}
+		</Button>
+		<Button type="submit" formaction="?/link" formnovalidate variant="secondary" class="w-full">
+			{m.sign_in_link_submit()}
 		</Button>
 	</form>
 </main>

@@ -86,3 +86,17 @@ stays closed to everyone else.
 #### Scenario: Nothing to do
 - **WHEN** `ADMIN_EMAILS` is empty
 - **THEN** it refuses and creates nothing
+
+### Requirement: The sign-in page offers a sign-in link
+
+The sign-in page MUST let a person ask for a sign-in link by email instead of
+entering a password, so an account with no password can sign in. It MUST answer
+an address with no account exactly as it answers one with an account.
+
+#### Scenario: An account with no password
+- **WHEN** someone whose account has no password enters their address and asks for a link
+- **THEN** a sign-in link is mailed to that address
+
+#### Scenario: An unknown address
+- **WHEN** someone asks for a link for an address with no account
+- **THEN** the page shows the same confirmation, and following any link makes no account
