@@ -10,7 +10,7 @@ import {
 	privateOrderCount,
 	publishPrivateOrder,
 	releasePrivate,
-	setWeights
+	applyPreset
 } from '#lib/server/services/ordering.ts';
 import { effortLabel, path } from '#lib/server/services/path.ts';
 import { getRiskProfile } from '#lib/server/services/risk-profile.ts';
@@ -132,10 +132,13 @@ export const actions: Actions = {
 	preset: async (event) => {
 		const form = await event.request.formData();
 		const wanted = String(form.get('preset'));
-		const preset = DEFAULT_WEIGHTS_PRESETS.find((p) => p.id === wanted);
-		if (!preset) return fail(400, { error: 'No such preset.' });
-
-		setWeights(event.locals.ctx!, { ...preset.weights }, { db: getDb() });
-		return { preset: preset.id };
+		try {
+			applyPreset(event.locals.ctx!, wanted, { db: getDb() });
+		} catch (problem) {
+			const http = problem as { status?: number; body?: { message?: string } };
+			if (http.status === 400) return fail(400, { error: http.body?.message ?? '' });
+			throw problem;
+		}
+		return { preset: wanted };
 	}
 };

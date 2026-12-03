@@ -1,5 +1,5 @@
 {
-	"total": 206,
+	"total": 197,
 	"files": [
 		{
 			"path": "src/routes/(app)/c/[slug]/discussions/[id]/+page.svelte",
@@ -31,10 +31,6 @@
 		},
 		{
 			"path": "src/routes/(app)/c/[slug]/settings/ai/+page.svelte",
-			"count": 10
-		},
-		{
-			"path": "src/routes/(app)/c/[slug]/settings/path/+page.svelte",
 			"count": 10
 		},
 		{
@@ -123,6 +119,10 @@
 		},
 		{
 			"path": "src/routes/(app)/c/[slug]/discussions/[id]/_components/Replies.svelte",
+			"count": 1
+		},
+		{
+			"path": "src/routes/(app)/c/[slug]/settings/path/+page.svelte",
 			"count": 1
 		},
 		{
