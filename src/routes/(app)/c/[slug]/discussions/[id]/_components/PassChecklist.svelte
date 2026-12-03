@@ -18,9 +18,14 @@
 		rule: InterimRule;
 		slug: string;
 		/** Unique on the page: the rail and the freeze form each show one. */
-		headingId: string;
+		headingId?: string;
+		/**
+		 * Without its own section and heading — the rail's step supplies both, so
+		 * the panel has one heading style rather than one per component.
+		 */
+		headless?: boolean;
 	}
-	let { checklist, rule, slug, headingId }: Props = $props();
+	let { checklist, rule, slug, headingId = 'to-pass', headless = false }: Props = $props();
 
 	const ruleText = $derived(
 		[
@@ -64,8 +69,7 @@
 	]);
 </script>
 
-<section aria-labelledby={headingId}>
-	<h3 id={headingId} class="text-fg font-medium">{m.pass_heading()}</h3>
+{#snippet body()}
 	{#if checklist.ruleRecorded}
 		<p class="text-fg-muted text-meta mt-0.5">{m.pass_rule({ rule: ruleText })}</p>
 	{:else}
@@ -100,4 +104,13 @@
 		{/each}
 	</ul>
 	<p class="text-fg-muted text-meta mt-2">{m.pass_informs()}</p>
-</section>
+{/snippet}
+
+{#if headless}
+	<div>{@render body()}</div>
+{:else}
+	<section aria-labelledby={headingId}>
+		<h3 id={headingId} class="text-fg font-medium">{m.pass_heading()}</h3>
+		{@render body()}
+	</section>
+{/if}

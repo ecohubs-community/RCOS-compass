@@ -194,7 +194,8 @@ test.describe('freezing the version a community actually agreed on', () => {
 		await expect(form).toContainText('v2 is the later version');
 		await expect(form).toContainText('v1 of 2');
 
-		await form.getByLabel('Mechanism').fill('consent');
+		// v1 has a round, so its mechanism is already known and shown as text.
+		await expect(form.locator('dl')).toContainText('consent');
 		await form.getByRole('button', { name: 'Record decision' }).click();
 
 		await expect(page).toHaveURL(new RegExp(`/c/${fixture.slug}/d/DEC-`));
@@ -209,7 +210,7 @@ test.describe('freezing the version a community actually agreed on', () => {
 		await visit(page, `${thread}?v=1`);
 		await page.getByRole('button', { name: 'Freeze v1' }).click();
 		const form = page.getByRole('dialog', { name: 'Freeze v1 into a decision' });
-		await form.getByLabel('Mechanism').fill('consent');
+		await form.getByLabel('Mechanism', { exact: true }).fill('consent');
 		await form.getByRole('button', { name: 'Record decision' }).click();
 		await expect(page).toHaveURL(new RegExp(`/c/${fixture.slug}/d/DEC-`));
 
@@ -484,7 +485,7 @@ test.describe('a question the community can move', () => {
 		await visit(page, `${thread}?v=1`);
 		await page.getByRole('button', { name: 'Freeze v1' }).click();
 		const form = page.getByRole('dialog', { name: 'Freeze v1 into a decision' });
-		await expect(form.getByLabel('Number present')).toHaveValue('2');
+		await expect(form.getByLabel('Number present', { exact: true })).toHaveValue('2');
 		await form.getByRole('button', { name: 'Record decision' }).click();
 		await expect(page).toHaveURL(new RegExp(`/c/${fixture.slug}/d/DEC-`));
 	});
@@ -603,5 +604,99 @@ test.describe('the linter, line by line', () => {
 		await expect(page.getByRole('region', { name: 'Linter on v1' })).toContainText(
 			'The ambiguous middle'
 		);
+	});
+});
+
+/**
+ * The panel as steps in the order a member goes through them.
+ * `openspec/changes/discussion-panel-and-freeze-summary` D1–D3.
+ */
+test.describe('the panel, as steps', () => {
+	/** Each rendered step's number and heading, top to bottom. */
+	const stepsOf = (page: Page) =>
+		rail(page)
+			.locator('[data-step]')
+			.evaluateAll((sections) =>
+				sections.map((section) => [
+					Number((section as HTMLElement).dataset.step),
+					section.querySelector('h3')?.textContent?.trim()
+				])
+			);
+
+	test('a steward sees five, numbered in order, while a round is open', async ({ page }) => {
+		await seedWithProposal(page);
+		await rail(page).getByRole('button', { name: 'Consent' }).click();
+		await expect(rail(page)).toContainText('1 of 2');
+
+		expect(await stepsOf(page)).toEqual([
+			[1, 'The text of v1'],
+			[2, 'Responses to v1'],
+			[3, 'What it takes to pass'],
+			[4, 'Linter on v1'],
+			[5, 'Record a decision']
+		]);
+	});
+
+	test('a member sees no Record step, and the numbers do not skip', async ({ page, browser }) => {
+		const fixture = await seedWithProposal(page);
+		const thread = page.url().split('?')[0]!;
+
+		const theirs = await browser.newContext();
+		const member = await theirs.newPage();
+		await signIn(member, fixture.member.email, fixture.member.password);
+		await visit(member, thread);
+		// No round yet, so no "to pass" either: Check is the third step.
+		expect(await stepsOf(member)).toEqual([
+			[1, 'The text of v1'],
+			[2, 'Responses to v1'],
+			[3, 'Linter on v1']
+		]);
+		await theirs.close();
+	});
+
+	test('an objection sits in the Respond step, with the answer form', async ({ page }) => {
+		await seedWithProposal(page);
+		await rail(page).getByPlaceholder('Add a reason — optional on all three…').fill('Too loose.');
+		await rail(page).getByRole('button', { name: 'Object' }).click();
+
+		const respond = rail(page).getByRole('region', { name: 'Responses to v1' });
+		await expect(respond.getByRole('region', { name: 'Open objections' })).toContainText(
+			'Too loose.'
+		);
+	});
+
+	test("the linter's findings are one tap away, its summary is not", async ({ page }) => {
+		const fixture = await seed(page);
+		await signIn(page, fixture.email, fixture.password);
+		await visit(page, `/c/${fixture.slug}/discussions`);
+		await page.getByLabel('Start a discussion').fill('Who settles what is owed?');
+		await page.getByRole('button', { name: 'Start' }).click();
+		await page.getByRole('link', { name: 'Write a proposal' }).click();
+		await expect(page.getByRole('button', { name: /^Save as v/ })).toBeVisible();
+		await page
+			.getByLabel('The text a decision would adopt')
+			.fill('Members are expected to settle up before they go.');
+		await page.getByRole('button', { name: /^Save as v/ }).click();
+
+		const linter = rail(page).getByRole('region', { name: 'Linter on v1' });
+		await expect(linter).toContainText('a job the linter could place');
+		const finding = linter.getByText('The ambiguous middle', { exact: false });
+		await expect(finding).toBeHidden();
+
+		await linter.getByText(/^Findings, line by line ·/).click();
+		await expect(finding).toBeVisible();
+	});
+
+	test('on a phone, the steps scroll down and never sideways', async ({ page }) => {
+		await page.setViewportSize({ width: 375, height: 740 });
+		await seedWithProposal(page);
+		await rail(page).getByRole('button', { name: 'Consent' }).click();
+		await expect(rail(page)).toContainText('1 of 2');
+
+		await rail(page).getByRole('region', { name: 'Linter on v1' }).scrollIntoViewIfNeeded();
+		const sideways = await page.evaluate(
+			() => document.documentElement.scrollWidth > document.documentElement.clientWidth
+		);
+		expect(sideways).toBe(false);
 	});
 });

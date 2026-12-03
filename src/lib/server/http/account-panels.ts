@@ -1,6 +1,9 @@
 import { fail, redirect, type RequestEvent } from '@sveltejs/kit';
 import * as v from 'valibot';
+import { readAuth } from '#lib/server/auth/api.ts';
+import { getAuth } from '#lib/server/auth/auth.ts';
 import { applyAuthCookies } from '#lib/server/auth/cookies.ts';
+import { hasPassword, setFirstPassword } from '#lib/server/auth/join-account.ts';
 import { stampAbsoluteExpiry } from '#lib/server/auth/session.ts';
 import {
 	beginEnrolment,
@@ -19,6 +22,7 @@ import { recordAudit } from '#lib/server/services/audit.ts';
 import { erasePerson } from '#lib/server/services/erasure.ts';
 import { setPersonTimeZone, timeZoneChoices } from '#lib/server/services/time-zone.ts';
 import { passwordSchema, totpCodeSchema } from '#lib/shared/schemas/auth.ts';
+import { newPasswordSchema } from '#lib/shared/schemas/invitations.ts';
 
 /**
  * The three panels about the person rather than the community — Account,
@@ -42,7 +46,12 @@ function requireUser(event: Event) {
 export const accountPanel = {
 	load: (event: Event) => {
 		const user = requireUser(event);
-		return { email: user.email, name: user.name, ...erasureSummary(getDb(), user.id) };
+		return {
+			email: user.email,
+			name: user.name,
+			hasPassword: hasPassword(getDb(), user.id),
+			...erasureSummary(getDb(), user.id)
+		};
 	},
 
 	actions: {
@@ -54,6 +63,61 @@ export const accountPanel = {
 				// form posted without JavaScript shows the old name right after saving.
 				user.name = renamePerson(getDb(), user.id, form.get('name'), systemClock.now());
 			});
+		},
+
+		/**
+		 * Choose a first password, or change the one there is.
+		 *
+		 * An account that signs in by link (`pnpm admin:create`, a join that never
+		 * chose one) has none to be asked for, so the first one is set with only the
+		 * session. Changing an existing one asks for it, and signs out every other
+		 * device: whoever knew the old password is not left holding a session.
+		 */
+		password: async (event: Event) => {
+			const user = requireUser(event);
+			const form = await event.request.formData();
+			const next = v.safeParse(newPasswordSchema, form.get('newPassword'));
+			if (!next.success) {
+				return fail(400, { step: 'password', error: next.issues[0].message });
+			}
+			const audit = {
+				actorId: user.id,
+				actorEmail: user.email,
+				ip: event.getClientAddress(),
+				userAgent: event.request.headers.get('user-agent')
+			};
+
+			if (!hasPassword(getDb(), user.id)) {
+				await setFirstPassword(getDb(), user.id, next.output);
+				recordAudit(getDb(), systemClock, { action: 'auth.password.set', ...audit });
+				return { step: 'password' };
+			}
+
+			const current = v.safeParse(passwordSchema, form.get('currentPassword'));
+			if (!current.success) {
+				return fail(400, { step: 'password', error: m.account_password_error_current() });
+			}
+			const outcome = await readAuth<{ token?: string | null }>(
+				await getAuth().api.changePassword({
+					headers: event.request.headers,
+					body: {
+						currentPassword: current.output,
+						newPassword: next.output,
+						revokeOtherSessions: true
+					},
+					asResponse: true
+				})
+			);
+			if (!outcome.ok) {
+				return fail(400, { step: 'password', error: m.account_password_error_current() });
+			}
+			// The library replaced this device's session along with the others.
+			applyAuthCookies(outcome.response, event.cookies);
+			if (outcome.data?.token) {
+				stampAbsoluteExpiry(getDb(), outcome.data.token, systemClock.now());
+			}
+			recordAudit(getDb(), systemClock, { action: 'auth.password.changed', ...audit });
+			return { step: 'password' };
 		},
 
 		erase: async (event: Event) => {

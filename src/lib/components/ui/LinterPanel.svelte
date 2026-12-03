@@ -1,4 +1,5 @@
 <script lang="ts">
+	import * as m from '#lib/paraglide/messages.js';
 	import {
 		isCurrentShape,
 		type Finding,
@@ -25,7 +26,9 @@
 		result,
 		class: className = '',
 		heading = 'Definition linter',
-		annotate = true
+		annotate = true,
+		headless = false,
+		collapsible = false
 	}: {
 		result: StoredLint | null;
 		class?: string;
@@ -37,6 +40,19 @@
 		 * not two views, it is one view and a duplicate.
 		 */
 		annotate?: boolean;
+		/**
+		 * Without its own section, heading and "advice, not a gate" line — the
+		 * discussion rail's step supplies those, so its steps share one heading
+		 * style. `openspec/changes/discussion-panel-and-freeze-summary` D2.
+		 */
+		headless?: boolean;
+		/**
+		 * The per-line findings behind a disclosure, with the counts in its
+		 * label. The summary sentence stays out, so a reader scanning the panel
+		 * still sees that the linter has something to say. A `<details>`, so it
+		 * opens with no JavaScript. D3.
+		 */
+		collapsible?: boolean;
 	} = $props();
 
 	const current = $derived(result && isCurrentShape(result) ? (result as LintResult) : null);
@@ -88,33 +104,43 @@
 			.filter((entry) => annotate || entry.line.findings.length > 0)
 	);
 
+	/** Every finding that is not a pass, for the disclosure's label. */
+	const flagged = $derived.by(() => {
+		const all = [
+			...(current?.lines.flatMap((line) => line.findings) ?? []),
+			...(current?.bodyFindings ?? []),
+			...(legacy ?? [])
+		];
+		return {
+			warnings: all.filter((finding) => finding.severity === 'blocker_shaped').length,
+			notes: all.filter((finding) => finding.severity === 'note').length
+		};
+	});
+	const flaggedText = $derived(
+		[
+			flagged.warnings === 0
+				? null
+				: flagged.warnings === 1
+					? m.linter_warnings_one()
+					: m.linter_warnings_many({ count: flagged.warnings }),
+			flagged.notes === 0
+				? null
+				: flagged.notes === 1
+					? m.linter_notes_one()
+					: m.linter_notes_many({ count: flagged.notes })
+		]
+			.filter(Boolean)
+			.join(', ') || m.linter_findings_none()
+	);
+
 	/** "3 of 4 lines carry a test" — the summary the design leads with. */
 	const carryingATest = $derived(
 		current ? current.lines.filter((line) => line.job !== null).length : 0
 	);
 </script>
 
-<section class={className} aria-labelledby="linter-heading">
-	<div class="flex flex-wrap items-baseline gap-x-2">
-		<h3 id="linter-heading" class="text-title font-medium">{heading}</h3>
-		{#if current?.primaryJob}
-			<!-- Derived from the lines, never chosen: read-only by construction. -->
-			<span class="text-fg-muted text-meta">
-				Primary job <span class="text-fg">{JOB_WORD[current.primaryJob]}</span>
-			</span>
-		{/if}
-	</div>
-	<p class="text-fg-muted text-meta mt-1">
-		Advice, not a gate. You can record a decision the linter disagrees with — it is kept with the
-		version, so the disagreement is visible later.
-	</p>
-
+{#snippet findings()}
 	{#if current}
-		<p class="text-fg-secondary mt-3">
-			{carryingATest} of {current.lines.length}
-			{current.lines.length === 1 ? 'line carries' : 'lines carry'} a job the linter could place.
-		</p>
-
 		<ol class="mt-3 flex flex-col gap-3">
 			{#each shown as { line, index } (index)}
 				<li class="border-border/60 border-l-2 pl-3">
@@ -183,14 +209,6 @@
 			</ul>
 		{/if}
 	{:else if legacy}
-		<!--
-			Recorded before the linter judged lines. Shown as it was written, and not
-			drawn against sentences it never saw.
-		-->
-		<p class="text-fg-secondary mt-3">
-			This result was recorded before the linter read definitions line by line, so it is shown as it
-			was written.
-		</p>
 		<ul class="mt-3 flex flex-col gap-2">
 			{#each legacy as finding (finding.rule + (finding.span ?? ''))}
 				<li class="flex gap-2">
@@ -203,4 +221,63 @@
 			{/each}
 		</ul>
 	{/if}
-</section>
+{/snippet}
+
+{#snippet body()}
+	{#if current}
+		<p class="text-fg-secondary mt-3">
+			{carryingATest} of {current.lines.length}
+			{current.lines.length === 1 ? 'line carries' : 'lines carry'} a job the linter could place.
+		</p>
+	{:else if legacy}
+		<!--
+			Recorded before the linter judged lines. Shown as it was written, and not
+			drawn against sentences it never saw.
+		-->
+		<p class="text-fg-secondary mt-3">
+			This result was recorded before the linter read definitions line by line, so it is shown as it
+			was written.
+		</p>
+	{/if}
+	{#if current || legacy}
+		{#if collapsible}
+			<details class="mt-2">
+				<summary
+					class="text-fg-secondary hover:text-fg text-meta flex min-h-11 cursor-pointer items-center gap-1"
+					>{m.linter_findings_show()} · {flaggedText}</summary
+				>
+				{@render findings()}
+			</details>
+		{:else}
+			{@render findings()}
+		{/if}
+	{/if}
+{/snippet}
+
+{#if headless}
+	<div class={className}>
+		{#if current?.primaryJob}
+			<p class="text-fg-muted text-meta">
+				Primary job <span class="text-fg">{JOB_WORD[current.primaryJob]}</span>
+			</p>
+		{/if}
+		{@render body()}
+	</div>
+{:else}
+	<section class={className} aria-labelledby="linter-heading">
+		<div class="flex flex-wrap items-baseline gap-x-2">
+			<h3 id="linter-heading" class="text-title font-medium">{heading}</h3>
+			{#if current?.primaryJob}
+				<!-- Derived from the lines, never chosen: read-only by construction. -->
+				<span class="text-fg-muted text-meta">
+					Primary job <span class="text-fg">{JOB_WORD[current.primaryJob]}</span>
+				</span>
+			{/if}
+		</div>
+		<p class="text-fg-muted text-meta mt-1">
+			{m.linter_advice()}
+		</p>
+
+		{@render body()}
+	</section>
+{/if}

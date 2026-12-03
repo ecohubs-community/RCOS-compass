@@ -18,6 +18,8 @@ import { auditEvent } from '../db/schema/tenancy.js';
 export type AuditAction =
 	| 'auth.signin.failed'
 	| 'auth.signin.rate_limited'
+	| 'auth.password.set'
+	| 'auth.password.changed'
 	| 'auth.two_factor.enrolled'
 	| 'auth.two_factor.removed'
 	| 'member.invited'
