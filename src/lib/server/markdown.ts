@@ -123,6 +123,12 @@ function block(tokens: Token[]): BlockNode[] {
 			case 'paragraph':
 				out.push({ type: 'paragraph', children: inline((token as Tokens.Paragraph).tokens) });
 				break;
+			case 'text':
+				// The body of a tight list item. marked gives it inline tokens like a
+				// paragraph's; without this case it reached `default` below and kept
+				// its raw text, asterisks and all.
+				out.push({ type: 'paragraph', children: inline((token as Tokens.Text).tokens) });
+				break;
 			case 'heading': {
 				const heading = token as Tokens.Heading;
 				// A definition lives inside a page that already has an h1; its own

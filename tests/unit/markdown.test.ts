@@ -206,6 +206,36 @@ describe('the subset governance text needs', () => {
 		expect(blocks.map((b) => b.type)).toEqual(['paragraph', 'list', 'quote']);
 	});
 
+	it('keeps emphasis, links and mentions inside a list item', () => {
+		// A tight list — no blank line between items — is how most people write
+		// one. Its items used to fall through to "keep the raw text", so a member
+		// saw their own asterisks instead of bold.
+		const blocks = parseMarkdown(
+			[
+				'- **No analytics service.** None at all.',
+				'- see [the charter](https://example.org)',
+				'- ask @M-0142'
+			].join('\n')
+		);
+		const list = blocks[0];
+		expect(list?.type).toBe('list');
+		const items: BlockNode[][] = list?.type === 'list' ? list.items : [];
+		expect(items.map((item) => item.map((b) => b.type))).toEqual([
+			['paragraph'],
+			['paragraph'],
+			['paragraph']
+		]);
+		const inlineTypes = items.map((item) =>
+			item.flatMap((b) => (b.type === 'paragraph' ? b.children.map((c) => c.type) : []))
+		);
+		expect(inlineTypes).toEqual([
+			['strong', 'text'],
+			['text', 'link'],
+			['text', 'mention']
+		]);
+		expect(JSON.stringify(list)).not.toContain('**');
+	});
+
 	it('never emits an h1, because the page already has one', () => {
 		const blocks = parseMarkdown('# Exit\n\n## Notice');
 		const levels = blocks.filter((b) => b.type === 'heading').map((b) => b.level);
