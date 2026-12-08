@@ -10,10 +10,10 @@ could go, and the product is built so that most of them are optional.
 
 - **The hosting provider named in our terms.** Runs the server and holds the
   database and uploaded files. *Where:* the United States.
-- **Backup storage (Microsoft OneDrive).** Holds nightly snapshots of the
-  database and the uploads, encrypted on our server first — it holds only files
-  it cannot read. *Where:* wherever Microsoft stores the account; not
-  necessarily the EU.
+
+Backups are encrypted and, for now, kept on that same server, so no backup
+provider receives anything. When backups are copied elsewhere, the storage
+provider is added here, with its location, in the same release.
 
 ## Only if configured on this instance
 
@@ -26,7 +26,7 @@ could go, and the product is built so that most of them are optional.
   hash of the input rather than the input.
 
 **The AI region is not a footnote.** An AI provider sees the text a member
-submits in readable form, unlike the backup storage. If a provider is
+submits in readable form. If a provider is
 configured here, its region is named on the screen where a steward enables AI,
 and in the privacy policy. If no provider is configured, no text of yours leaves
 this instance for any reason.

@@ -23,9 +23,10 @@ would want to read if somebody offered us a tool for our own governance.
 - **Ask and it is deleted.** A community can ask for everything of its own to be
   deleted, and a person can erase themselves from their account screen. What that
   does and does not reach is in the privacy policy, stated plainly.
-- **Hosting is in the United States.** Backups are encrypted before they leave
-  the server, so the backup storage cannot read them. The third parties involved
-  are listed in the sub-processor list.
+- **Hosting is in the United States.** Backups are taken every night and
+  encrypted, and for now they stay on that same server: if the server itself were
+  lost, the backups would be lost with it. The third parties involved are listed
+  in the sub-processor list.
 
 ## What we ask of you
 
