@@ -91,10 +91,13 @@ plus the git mirror, stated as a product promise in the terms, not just a featur
   server already was. State the location on the public site and in the terms —
   for European communities it is often the deciding question, and for them the
   hosting itself is now a transfer outside the EU.
-- **Backups are encrypted before they leave the server** (README, Deployment →
-  Backups) and go to Microsoft OneDrive with Plesk's own backup. The storage
-  provider holds ciphertext, which is what lets the claim be "it cannot read
-  them" rather than a promise about where it is. Any third-party service that
+- **Backups are encrypted on the server** (README, Deployment → Backups) and,
+  since 2026-12-08, **stay on it**: Microsoft's API refused Plesk's OneDrive
+  extension, and off-site storage is pending (the plan is an S3-compatible
+  bucket in Germany). The legal pages say so — a server loss takes the backups
+  with it. When off-site storage lands, the provider holds only ciphertext,
+  which is what lets the claim be "it cannot read them" rather than a promise
+  about where it is. Any third-party service that
   touches community data is a **sub-processor** and belongs on a published list
   with its location.
 - **The AI provider is the exception that needs care.** Hosting in Germany while
