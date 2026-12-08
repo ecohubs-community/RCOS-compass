@@ -3,31 +3,33 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { placeOf } from '../reveal.js';
 	import TourConsent from './TourConsent.svelte';
-	import TourDefinition from './TourDefinition.svelte';
 	import TourDiscussion from './TourDiscussion.svelte';
 	import TourDocuments from './TourDocuments.svelte';
 	import TourPath from './TourPath.svelte';
 	import TourScreen from './TourScreen.svelte';
+	import TourValidation from './TourValidation.svelte';
 	import TourWindow, { type TourNav } from './TourWindow.svelte';
 
 	/**
-	 * The thirty-second tour: five stages, five beats each, one beat every
-	 * 1.5 seconds.
+	 * The thirty-five-second tour: five stages, one idea each, seven seconds a
+	 * stage. A stage has at most three states (beats 0–2); the fourth beat holds
+	 * the last one so it can be read before the next stage arrives.
 	 *
 	 * It only plays while it is on screen, and never by itself for somebody who
 	 * asked their system for less motion — they get the first stage and the
-	 * controls. The window is a picture of the app, not the app: it is hidden
-	 * from assistive technology, and each stage's caption says in words what the
-	 * picture shows.
+	 * controls. Paused, a stage shows its finished state rather than wherever
+	 * the animation had got to. The window is a picture of the app, not the
+	 * app: it is hidden from assistive technology, and each stage's caption says
+	 * in words what the picture shows.
 	 */
-	const BEAT_MS = 1500;
-	const BEATS = 5;
+	const BEAT_MS = 1750;
+	const BEATS = 4;
 
 	let stage = $state(0);
 	let beat = $state(0);
 	let playing = $state(true);
 	let onScreen = $state(false);
-	/** Bumped when somebody picks a stage, so its first beat gets the full 1.5 s. */
+	/** Bumped when somebody picks a stage, so its first beat gets its full time. */
 	let restart = $state(0);
 	let root: HTMLElement;
 
@@ -43,14 +45,14 @@
 			text: m.landing_tour_cap_discussion()
 		},
 		{
+			label: m.landing_tour_step_validation(),
+			title: m.landing_tour_cap_validation_title(),
+			text: m.landing_tour_cap_validation()
+		},
+		{
 			label: m.landing_tour_step_consent(),
 			title: m.landing_tour_cap_consent_title(),
 			text: m.landing_tour_cap_consent()
-		},
-		{
-			label: m.landing_tour_step_definition(),
-			title: m.landing_tour_cap_definition_title(),
-			text: m.landing_tour_cap_definition()
 		},
 		{
 			label: m.landing_tour_step_documents(),
@@ -59,10 +61,10 @@
 		}
 	]);
 
-	const NAV: TourNav[] = ['path', 'discussions', 'discussions', 'definitions', 'documents'];
+	const NAV: TourNav[] = ['path', 'discussions', 'discussions', 'discussions', 'documents'];
 
-	/** Where stage `s` is up to: -1 not reached, 0–4 its beats, 9 finished. */
-	const level = (s: number) => (stage === s ? beat : stage > s ? 9 : -1);
+	/** Where stage `s` is up to: -1 not reached, 0–3 its beats, 9 finished. */
+	const level = (s: number) => (stage === s ? (playing ? beat : 9) : stage > s ? 9 : -1);
 
 	function go(s: number) {
 		stage = s;
@@ -127,7 +129,7 @@
 							<span
 								class={cn(
 									'bg-mint block h-full',
-									stage === s && beat > 0 && 'transition-[width] duration-1500 ease-linear'
+									stage === s && beat > 0 && 'transition-[width] duration-1750 ease-linear'
 								)}
 								style:width="{stage === s ? ((beat + 1) / BEATS) * 100 : stage > s ? 100 : 0}%"
 							></span>
@@ -138,11 +140,11 @@
 		</ol>
 
 		<div aria-hidden="true">
-			<TourWindow nav={NAV[stage]!} readiness={level(4) >= 1 ? 45 : 41}>
+			<TourWindow nav={NAV[stage]!} readiness={level(3) >= 2 ? 45 : 41}>
 				<TourScreen place={placeOf(0, stage)}><TourPath level={level(0)} /></TourScreen>
 				<TourScreen place={placeOf(1, stage)}><TourDiscussion level={level(1)} /></TourScreen>
-				<TourScreen place={placeOf(2, stage)}><TourConsent level={level(2)} /></TourScreen>
-				<TourScreen place={placeOf(3, stage)}><TourDefinition level={level(3)} /></TourScreen>
+				<TourScreen place={placeOf(2, stage)}><TourValidation level={level(2)} /></TourScreen>
+				<TourScreen place={placeOf(3, stage)}><TourConsent level={level(3)} /></TourScreen>
 				<TourScreen place={placeOf(4, stage)}><TourDocuments level={level(4)} /></TourScreen>
 			</TourWindow>
 		</div>

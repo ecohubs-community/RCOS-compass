@@ -128,8 +128,8 @@ test.describe('the landing page', () => {
 		const tour = page.locator('#how');
 		await tour.scrollIntoViewIfNeeded();
 
-		await tour.getByRole('button', { name: /03/ }).click();
-		await expect(tour.getByRole('button', { name: /03/ })).toHaveAttribute('aria-current', 'step');
+		await tour.getByRole('button', { name: /04/ }).click();
+		await expect(tour.getByRole('button', { name: /04/ })).toHaveAttribute('aria-current', 'step');
 		await expect(
 			tour.getByText('The version everyone can live with becomes a recorded decision.')
 		).toBeVisible();
@@ -144,7 +144,14 @@ test.describe('the landing page', () => {
 		await page.emulateMedia({ reducedMotion: 'reduce' });
 		await visit(page, '/');
 
-		await expect(page.locator('#how').getByRole('button', { name: 'Play tour' })).toBeVisible();
+		const tour = page.locator('#how');
+		await expect(tour.getByRole('button', { name: 'Play tour' })).toBeVisible();
+
+		// Not playing, a stage shows how it ends, not its first beat: the
+		// proposal with its vague phrase already fixed.
+		await tour.getByRole('button', { name: /02/ }).click();
+		await expect(tour.getByText('within 90 days', { exact: true })).toHaveCount(1);
+		await expect(tour.getByText('as soon as possible', { exact: true })).toHaveCount(0);
 	});
 
 	test('follows the reader through the year in Valle Verde', async ({ page }) => {
