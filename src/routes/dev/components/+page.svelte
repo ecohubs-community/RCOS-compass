@@ -684,7 +684,7 @@
 			/>
 			<NotificationBell
 				slug="valle-verde"
-				unread={2}
+				unread={7}
 				items={notificationSample}
 				now={NOTIFIED_AT}
 				large
