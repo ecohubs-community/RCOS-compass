@@ -81,6 +81,11 @@ test('notification bells show a count, 99+ above 99, and open a popover of the l
 		'99+'
 	);
 
+	// The phone header's bell: a 44px touch target, where the bar's is 30px.
+	const large = await page.getByRole('button', { name: 'Notifications, 7 unread' }).boundingBox();
+	expect(large?.height).toBeGreaterThanOrEqual(44);
+	expect(large?.width).toBeGreaterThanOrEqual(44);
+
 	const bell = page.getByRole('button', { name: 'Notifications, 2 unread' });
 	const popover = page.getByRole('dialog', { name: 'Notifications' });
 	await expect(async () => {

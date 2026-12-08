@@ -22,9 +22,11 @@
 		/** The latest few, from the community layout. */
 		items: readonly NotificationItem[];
 		now: number;
+		/** Touch-sized, 44px square: the phone's header, where the bar's 30px is too small a target. */
+		large?: boolean;
 	};
 
-	let { slug, unread, items, now }: Props = $props();
+	let { slug, unread, items, now, large = false }: Props = $props();
 
 	let mounted = $state(false);
 	let open = $state(false);
@@ -38,8 +40,9 @@
 			? m.notifications_bell_label({ count: unread > 99 ? '99+' : unread })
 			: m.notifications_bell_none()
 	);
-	const trigger =
-		'text-fg-secondary hover:text-fg hover:bg-raised relative inline-flex h-7.5 min-w-7.5 cursor-pointer items-center justify-center gap-1 rounded-(--radius-control) px-1.5';
+	const trigger = $derived(
+		`text-fg-secondary hover:text-fg hover:bg-raised relative inline-flex ${large ? 'h-11 min-w-11' : 'h-7.5 min-w-7.5'} cursor-pointer items-center justify-center gap-1 rounded-(--radius-control) px-1.5`
+	);
 </script>
 
 {#snippet face()}

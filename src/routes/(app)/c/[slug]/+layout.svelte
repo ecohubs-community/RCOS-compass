@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import AccountMenu from '#lib/components/AccountMenu.svelte';
+	import NotificationBell from '#lib/components/notifications/NotificationBell.svelte';
 	import Footer from '#lib/components/legal/Footer.svelte';
 	import TopBar from '#lib/components/TopBar.svelte';
 	import GlossaryPanel from '#lib/components/GlossaryPanel.svelte';
@@ -15,7 +16,9 @@
 	import IconLayoutDashboard from '~icons/tabler/layout-dashboard';
 	import IconMessageReport from '~icons/tabler/message-report';
 	import IconMessages from '~icons/tabler/messages';
+	import IconPlus from '~icons/tabler/plus';
 	import IconRoute from '~icons/tabler/route';
+	import IconSearch from '~icons/tabler/search';
 	import IconSettings from '~icons/tabler/settings';
 	import IconUsers from '~icons/tabler/users';
 	import IconVocabulary from '~icons/tabler/vocabulary';
@@ -183,6 +186,28 @@
 			.join('')
 	);
 
+	const roleLabel = $derived((ROLE_LABELS[data.membership.role] ?? (() => data.membership.role))());
+
+	/**
+	 * Below 1024px the nav is a strip that scrolls sideways, and the page you are
+	 * on can sit past its right edge — the breadcrumb that would name it is not
+	 * drawn there. Bring the current item into the strip on every navigation.
+	 *
+	 * The strip's own `scrollLeft`, never `scrollIntoView`: that also scrolls the
+	 * window, and would drag a restored scroll position back to the top.
+	 */
+	let navStrip = $state<HTMLElement | null>(null);
+	$effect(() => {
+		void page.url.pathname;
+		const nav = navStrip;
+		if (!nav || nav.scrollWidth <= nav.clientWidth) return;
+		const current = nav.querySelector<HTMLElement>('[aria-current="page"]');
+		if (!current) return;
+		const navBox = nav.getBoundingClientRect();
+		const box = current.getBoundingClientRect();
+		nav.scrollLeft += box.left - navBox.left - (navBox.width - box.width) / 2;
+	});
+
 	const initials = $derived(
 		data.community.name
 			.split(/\s+/)
@@ -232,7 +257,13 @@
 	<aside
 		class="border-border bg-surface flex flex-none flex-col border-b lg:h-screen lg:w-64 lg:border-r lg:border-b-0"
 	>
-		<div class="border-border flex items-center gap-2 border-b px-3 py-3">
+		<!--
+			Below 1024px this row is the whole header: the community, then search,
+			the bell, a new discussion and the account, each a 44px target. The top
+			bar and the row naming the reader are wide-screen furniture; stacked on a
+			phone they took 270px before the page began.
+		-->
+		<div class="border-border flex items-center gap-2 border-b py-1 pr-1 pl-3 lg:px-3 lg:py-3">
 			<!--
 				`text-fg` rather than the mockup's `#10B981` on `#064E3B`: that pairing
 				is 2.6:1 and fails AA, which the a11y suite caught. Same finding as
@@ -242,7 +273,31 @@
 				class="bg-accent-deep text-fg text-meta flex h-6 w-6 flex-none items-center justify-center rounded-md font-semibold"
 				aria-hidden="true">{initials}</span
 			>
-			<span class="text-fg truncate font-medium">{data.community.name}</span>
+			<span class="text-fg min-w-0 flex-1 truncate font-medium">{data.community.name}</span>
+			<div class="flex flex-none items-center lg:hidden">
+				<!-- eslint-disable svelte/no-navigation-without-resolve -- `links.*` is `resolve` -->
+				<a
+					href={links.search(slug)}
+					class="text-fg-secondary hover:text-fg hover:bg-raised inline-flex h-11 w-11 items-center justify-center rounded-(--radius-control)"
+					aria-label={m.nav_search()}
+				>
+					<IconSearch class="h-4 w-4" aria-hidden="true" />
+				</a>
+				<NotificationBell {slug} unread={data.unread} items={data.latest} now={data.now} large />
+				<a
+					href={links.discussions(slug)}
+					class="text-fg-secondary hover:text-fg hover:bg-raised inline-flex h-11 w-11 items-center justify-center rounded-(--radius-control)"
+					aria-label={m.topbar_new_discussion()}
+				>
+					<IconPlus class="h-4 w-4" aria-hidden="true" />
+				</a>
+				<!-- eslint-enable svelte/no-navigation-without-resolve -->
+				<AccountMenu
+					preferences={links.accountSettings(slug)}
+					side="bottom"
+					person={{ name: data.membership.name ?? '', role: roleLabel, initials: personInitials }}
+				/>
+			</div>
 		</div>
 
 		<!--
@@ -258,7 +313,8 @@
 		notices.
 	-->
 		<nav
-			class="flex-1 overflow-x-auto p-2 lg:overflow-x-visible lg:overflow-y-auto"
+			bind:this={navStrip}
+			class="flex-1 overflow-x-auto px-2 py-1 lg:overflow-x-visible lg:overflow-y-auto lg:p-2"
 			aria-label="Community"
 		>
 			<ul class="flex gap-1 lg:flex-col">
@@ -276,7 +332,7 @@
 							<a
 								href={item.href}
 								aria-current={isCurrent(item.href, item.exact) ? 'page' : undefined}
-								class="aria-[current=page]:bg-raised aria-[current=page]:text-fg text-fg-secondary hover:text-fg flex items-center gap-2 rounded-(--radius-control) px-2.5 py-1.5 whitespace-nowrap lg:whitespace-normal"
+								class="aria-[current=page]:bg-raised aria-[current=page]:text-fg text-fg-secondary hover:text-fg flex min-h-11 items-center gap-2 rounded-(--radius-control) px-2.5 py-1.5 whitespace-nowrap lg:min-h-0 lg:whitespace-normal"
 							>
 								<ItemIcon class="h-4 w-4 flex-none" aria-hidden="true" />
 								{item.label}
@@ -321,16 +377,14 @@
 			role; this ended with a role and nothing else, so the one row on the
 			screen that answers "who am I signed in as" did not answer it.
 		-->
-		<div class="border-border flex flex-none items-center gap-2 border-t px-3 py-2.5">
+		<div class="border-border hidden flex-none items-center gap-2 border-t px-3 py-2.5 lg:flex">
 			<span
 				class="bg-raised text-fg-secondary text-meta flex h-5.5 w-5.5 flex-none items-center justify-center rounded-full font-semibold"
 				aria-hidden="true">{personInitials}</span
 			>
 			<span class="min-w-0 flex-1">
 				<span class="text-fg block truncate">{data.membership.name}</span>
-				<span class="text-fg-muted text-meta block truncate"
-					>{(ROLE_LABELS[data.membership.role] ?? (() => data.membership.role))()}</span
-				>
+				<span class="text-fg-muted text-meta block truncate">{roleLabel}</span>
 			</span>
 			<AccountMenu preferences={links.accountSettings(slug)} />
 		</div>
@@ -339,15 +393,18 @@
 	<div
 		class="flex min-w-0 flex-1 flex-col {fullHeight ? 'lg:overflow-clip' : 'lg:overflow-y-auto'}"
 	>
-		<TopBar
-			community={data.community.name}
-			{slug}
-			{crumb}
-			sub={typeof page.data.subCrumb === 'string' ? page.data.subCrumb : null}
-			unread={data.unread}
-			notifications={data.latest}
-			now={data.now}
-		/>
+		<!-- Wide screens only: below 1024px its controls are in the sidebar's top row. -->
+		<div class="hidden lg:block">
+			<TopBar
+				community={data.community.name}
+				{slug}
+				{crumb}
+				sub={typeof page.data.subCrumb === 'string' ? page.data.subCrumb : null}
+				unread={data.unread}
+				notifications={data.latest}
+				now={data.now}
+			/>
+		</div>
 		{#if data.readOnly}
 			<p
 				role="status"

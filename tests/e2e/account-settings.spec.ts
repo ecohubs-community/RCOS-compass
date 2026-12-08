@@ -1,5 +1,20 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { seed, signIn, visit } from './support.js';
+
+/**
+ * Who the shell says is signed in. A wide screen names the reader in a row at
+ * the foot of the sidebar; below 1024px that row is gone and the account menu
+ * opens under their name instead.
+ */
+async function expectSignedInAs(page: Page, name: string) {
+	if ((page.viewportSize()?.width ?? 0) >= 1024) {
+		await expect(page.locator('aside').getByText(name)).toBeVisible();
+		return;
+	}
+	await page.getByRole('button', { name: 'Account options' }).click();
+	await expect(page.getByRole('menu').getByText(name)).toBeVisible();
+	await page.keyboard.press('Escape');
+}
 
 /**
  * The reader's own account, reached from the ⋯ beside their name: Preferences
@@ -13,8 +28,7 @@ test.describe('the account menu', () => {
 		await signIn(page, fixture.member.email, fixture.member.password);
 		await visit(page, `/c/${fixture.slug}`);
 
-		const sidebar = page.locator('aside');
-		await expect(sidebar.getByText('Lena Vogt')).toBeVisible();
+		await expectSignedInAs(page, 'Lena Vogt');
 
 		await page.getByRole('button', { name: 'Account options' }).click();
 		await page.getByRole('menuitem', { name: 'Preferences' }).click();
@@ -28,7 +42,7 @@ test.describe('the account menu', () => {
 		await page.getByLabel('Name').fill('Lena V.');
 		await page.getByRole('button', { name: 'Save' }).click();
 		await expect(page.getByRole('status')).toHaveText('Saved.');
-		await expect(sidebar.getByText('Lena V.')).toBeVisible();
+		await expectSignedInAs(page, 'Lena V.');
 
 		// And the same name everywhere else the community names its members.
 		await visit(page, `/c/${fixture.slug}/members`);
@@ -47,7 +61,7 @@ test.describe('the account menu', () => {
 		await expect(page.getByRole('alert')).toBeVisible();
 
 		await visit(page, `/c/${fixture.slug}`);
-		await expect(page.locator('aside').getByText('Lena Vogt')).toBeVisible();
+		await expectSignedInAs(page, 'Lena Vogt');
 	});
 
 	test('signs out', async ({ page }) => {
