@@ -9,9 +9,11 @@ legally sufficient.
 
 This instance of RCOS Compass is operated by EcoHubs. It is hosted on a server
 in the United States, so for members in the European Union your data is
-transferred outside the EU. Backups are encrypted on that server before they are
-stored anywhere else: the backup storage holds files it cannot read, and only
-the operator has the key.
+transferred outside the EU. Backups are taken every night and encrypted, and only
+the operator has the key. For now they are kept on that same server, so losing the
+server would lose the backups with it. When they are copied somewhere else, that
+storage will hold only files it cannot read, and it will be named in the
+sub-processor list first.
 
 ## What we hold, and why
 

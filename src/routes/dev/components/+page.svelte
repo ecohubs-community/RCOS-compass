@@ -665,7 +665,9 @@
 
 	<section class="mt-10" aria-labelledby="notifications">
 		<h2 id="notifications" class="text-section font-medium">Notifications</h2>
-		<p class="text-fg-secondary mt-1">Bells with none, some and more than 99 unread.</p>
+		<p class="text-fg-secondary mt-1">
+			Bells with none, some and more than 99 unread, then the 44px one a phone's header uses.
+		</p>
 		<div class="mt-4 flex flex-wrap items-center gap-4">
 			<NotificationBell slug="valle-verde" unread={0} items={[]} now={NOTIFIED_AT} />
 			<NotificationBell
@@ -679,6 +681,13 @@
 				unread={120}
 				items={notificationSample}
 				now={NOTIFIED_AT}
+			/>
+			<NotificationBell
+				slug="valle-verde"
+				unread={7}
+				items={notificationSample}
+				now={NOTIFIED_AT}
+				large
 			/>
 		</div>
 		<div class="border-border bg-surface mt-4 max-w-md rounded-(--radius-card) border p-1.5">

@@ -86,7 +86,7 @@
 				</div>
 			</div>
 		</div>
-		<div class="grid min-w-0 flex-1 @4xl:min-h-[580px]">
+		<div class="grid min-w-0 flex-1 @4xl:min-h-[440px]">
 			{@render children()}
 		</div>
 	</div>
