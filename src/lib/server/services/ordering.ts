@@ -545,6 +545,84 @@ export const DEFAULT_WEIGHTS_PRESETS = [
 
 export type WeightsPresetId = (typeof DEFAULT_WEIGHTS_PRESETS)[number]['id'];
 
+const sameWeights = (a: Weights, b: Weights) =>
+	a.dependency === b.dependency &&
+	a.severity === b.severity &&
+	a.risk === b.risk &&
+	a.attention === b.attention;
+
+/** The starting point these weights are exactly, or null for a community's own mix. */
+export function presetFor(weights: Weights): WeightsPresetId | null {
+	return DEFAULT_WEIGHTS_PRESETS.find((preset) => sameWeights(preset.weights, weights))?.id ?? null;
+}
+
+/** Apply a named starting point. Refuses a name that is not one. */
+export function applyPreset(ctx: Ctx, id: string, options: { db?: Db } = {}): PathWeights {
+	requirePermission(ctx, 'settings.manage');
+	const preset = DEFAULT_WEIGHTS_PRESETS.find((p) => p.id === id);
+	if (!preset) error(400, 'No such starting point.');
+	return setWeights(ctx, { ...preset.weights }, options);
+}
+
+/**
+ * Named strengths for the two inputs a community can safely turn.
+ *
+ * Only risk and attention: dependency and severity together decide whether the
+ * list can be worked straight through (`defaultsPreserveStructure`), and a
+ * one-click control for them would make breaking that easy and invisible. Normal
+ * is the shipped weight and High is what the starting points use, so choosing
+ * "The riskiest gaps for us" reads back as risk = High.
+ */
+export const STRENGTH_LEVELS = {
+	risk: { off: 0, low: 5, normal: DEFAULT_WEIGHTS.risk, high: 60 },
+	attention: { off: 0, low: 4, normal: DEFAULT_WEIGHTS.attention, high: 60 }
+} as const;
+
+export type TunableInput = keyof typeof STRENGTH_LEVELS;
+export type StrengthLevel = keyof (typeof STRENGTH_LEVELS)['risk'];
+export const STRENGTH_LEVEL_IDS = [
+	'off',
+	'low',
+	'normal',
+	'high'
+] as const satisfies readonly StrengthLevel[];
+
+/** The named level a weight is, or `custom` when it was set by number. */
+export function levelFor(input: TunableInput, weight: number): StrengthLevel | 'custom' {
+	const levels = STRENGTH_LEVELS[input];
+	return STRENGTH_LEVEL_IDS.find((level) => levels[level] === weight) ?? 'custom';
+}
+
+/**
+ * Set risk and attention by level, leaving dependency and severity alone.
+ *
+ * `custom` keeps the weight as it is, so saving the levels can never rewrite a
+ * number somebody set in Advanced and did not touch here. Saving what is
+ * already in use writes nothing: the history is for changes, not for clicks.
+ */
+export function setStrengths(
+	ctx: Ctx,
+	choice: Record<TunableInput, string>,
+	options: { db?: Db } = {}
+): PathWeights | null {
+	requirePermission(ctx, 'settings.manage');
+	const db = options.db ?? getDb();
+	const current = weightsOf(activeWeights(db, ctx.community.id));
+
+	const next = { ...current };
+	for (const input of Object.keys(STRENGTH_LEVELS) as TunableInput[]) {
+		const wanted = choice[input];
+		if (wanted === 'custom') continue;
+		if (!(STRENGTH_LEVEL_IDS as readonly string[]).includes(wanted)) {
+			error(400, 'Choose Off, Low, Normal or High.');
+		}
+		next[input] = STRENGTH_LEVELS[input][wanted as StrengthLevel];
+	}
+
+	if (sameWeights(next, current)) return null;
+	return setWeights(ctx, next, { db });
+}
+
 /**
  * Moving something in your own copy of the list.
  *
