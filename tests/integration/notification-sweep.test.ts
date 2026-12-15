@@ -22,7 +22,6 @@ import {
 	setMailTransportForTests
 } from '../../src/lib/server/mail/index.js';
 import { runNotificationSweep } from '../../src/lib/server/jobs/notification-sweep.js';
-import { freeze } from '../../src/lib/server/services/decisions.js';
 import {
 	addMessage,
 	addProposal,
@@ -31,6 +30,7 @@ import {
 import { getVotingProvider } from '../../src/lib/server/voting/index.js';
 import { getStandard } from '../../src/lib/server/standard/index.js';
 import { createTestDb } from '../support/db.js';
+import { freezeWholeSection } from '../support/freeze.js';
 import { makeCommunity, makeMembership, makeUser } from '../support/factories.js';
 
 /**
@@ -203,7 +203,7 @@ describe('a definition due for review', () => {
 	function adopted(author: Ctx) {
 		const opened = thread();
 		addProposal(author, { discussionId: opened.id, body: 'Members may leave.' }, { db });
-		freeze(
+		freezeWholeSection(
 			ana,
 			{
 				discussionId: opened.id,
@@ -237,6 +237,18 @@ describe('a definition due for review', () => {
 			.run();
 		expect((await sweep()).reviews).toBe(1);
 		expect(kindsFor(ana, 'definition.review_due')).toHaveLength(1);
+	});
+
+	it('names a restricted definition by its section, to an author who can no longer read it', async () => {
+		const row = adopted(marco);
+		db.update(definition)
+			.set({ title: 'The case of one family', visibility: 'restricted' })
+			.where(eq(definition.id, row.id))
+			.run();
+		await sweep();
+		const told = kindsFor(marco, 'definition.review_due');
+		expect(told).toHaveLength(1);
+		expect(JSON.stringify(told)).not.toContain('one family');
 	});
 
 	it('says nothing before the date', async () => {
@@ -285,7 +297,7 @@ describe('the claim check', () => {
 		compliantBefore(true);
 		const opened = thread();
 		addProposal(ana, { discussionId: opened.id, body: 'Members may leave.' }, { db });
-		freeze(
+		freezeWholeSection(
 			ana,
 			{
 				discussionId: opened.id,

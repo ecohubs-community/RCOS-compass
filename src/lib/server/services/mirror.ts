@@ -55,7 +55,7 @@ export function mirrorFiles(
 		if (!rendered) continue;
 		// Only artifacts with something in them: a repository of ninety empty
 		// documents is noise somebody has to read past.
-		if (rendered.sections.every((section) => section.body === null)) continue;
+		if (rendered.sections.every((section) => section.answers.length === 0)) continue;
 		files[`artifacts/${artifact.key}.md`] = artifactToMarkdown(rendered);
 	}
 	return files;

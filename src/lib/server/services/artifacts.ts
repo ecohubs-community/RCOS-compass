@@ -2,16 +2,24 @@ import { and, eq } from 'drizzle-orm';
 import { error } from '@sveltejs/kit';
 import { ctxCan, requirePermission, type Ctx } from '../auth/guard.js';
 import { getDb, type Db } from '../db/index.js';
-import { definition } from '../db/schema/definitions.js';
+import { definition, type Definition } from '../db/schema/definitions.js';
 import type { DefinitionStatus } from '../../shared/definition-status.js';
 import { anonymousIn, asSignedIn } from '../auth/audience.js';
-import { activeStandardView, answeredSections, progressOf } from './completeness.js';
+import { activeStandardView, answeredIn, openWorkBySection, progressOf } from './completeness.js';
 import { publishedArtifacts } from './public-index.js';
 import { renderArtifact, type RenderedSection } from './render-artifact.js';
 import { restrictedInClosedLayers } from './layer-checks.js';
-import { statusesBySection } from './provenance.js';
+import { standardStatuses, type SectionStatus } from './provenance.js';
 import { publicationHistory, type PublicationEvent } from './publishing.js';
 import { compareRefs, questionFor } from './requirement.js';
+import {
+	coverageByDefinition,
+	definitionName,
+	groupBySection,
+	publicName,
+	refsAnswered,
+	sectionAnswers
+} from './section-definitions.js';
 
 /**
  * One page per artifact (UI spec §4.8, design artboard 15): the sections it
@@ -26,6 +34,18 @@ import { compareRefs, questionFor } from './requirement.js';
  * the layer checks already reveal, and no more (`provenance-ui` D14).
  */
 
+export type ArtifactAnswer = {
+	/** Null when the reader may not open it. */
+	definitionId: string | null;
+	/** Its name; the section's title for a first definition, or one they may not read. */
+	title: string;
+	/** The clauses it is recorded as answering; none while nothing is adopted. */
+	refs: string[];
+	status: DefinitionStatus;
+	provisional: boolean;
+	restricted: boolean;
+};
+
 export type ArtifactSection = {
 	key: string;
 	title: string;
@@ -38,17 +58,27 @@ export type ArtifactSection = {
 	counted: boolean;
 	/** Written by the community if it wants to; never counted, never a blocker. */
 	optional: boolean;
-	definitionId: string | null;
+	/** Every required clause answered, or a definition adopted where none is required. */
+	answered: boolean;
+	/** The section's own status — not to be drawn while `partly` is set. */
 	status: DefinitionStatus;
-	provisional: boolean;
-	restricted: boolean;
+	/** Adopted text here leaves required clauses open: how many, and which. */
+	partly: SectionStatus['partly'];
+	/** The clause a new discussion starts on: the first one open, if one is. */
+	startClause: string | null;
+	/** The open discussion on what is still open, so nobody starts a second one. */
+	discussionId: string | null;
+	definitions: ArtifactAnswer[];
 };
+
+type DefinitionBlocker = { sectionKey: string; title: string; definitionId: string | null };
 
 export type Blocker =
 	| { kind: 'missing'; sectionKey: string; title: string; question: string }
-	| { kind: 'provisional'; sectionKey: string; title: string; definitionId: string | null }
-	| { kind: 'restricted'; sectionKey: string; title: string; definitionId: string | null }
-	| { kind: 'open_proposal'; sectionKey: string; title: string; definitionId: string };
+	| { kind: 'open_clauses'; sectionKey: string; title: string; refs: string[] }
+	| ({ kind: 'provisional' } & DefinitionBlocker)
+	| ({ kind: 'restricted' } & DefinitionBlocker)
+	| ({ kind: 'open_proposal' } & DefinitionBlocker);
 
 export type ArtifactDetail = {
 	key: string;
@@ -84,29 +114,37 @@ export function artifactDetail(ctx: Ctx, key: string, options: { db?: Db } = {})
 	const locale = ctx.community.locale;
 	const seeRestricted = ctxCan(ctx, 'exception.read');
 
-	const answered = answeredSections(db, standard.row.id);
+	const answers = sectionAnswers(db, standard);
+	const answered = answeredIn(answers);
 	const progress = progressOf(standard, key, answered);
-	const statuses = statusesBySection(ctx, { db });
-	const rows = new Map(
-		db
-			.select()
-			.from(definition)
-			.where(
-				and(
-					eq(definition.communityId, ctx.community.id),
-					eq(definition.communityStandardId, standard.row.id)
-				)
+	const openWork = openWorkBySection(db, ctx.community.id, view, answers);
+	const statuses = standardStatuses(ctx, { db });
+	const coverage = coverageByDefinition(db, standard.row.id);
+	const rows = db
+		.select()
+		.from(definition)
+		.where(
+			and(
+				eq(definition.communityId, ctx.community.id),
+				eq(definition.communityStandardId, standard.row.id)
 			)
-			.all()
-			.map((row) => [row.sectionKey, row])
-	);
+		)
+		.all();
+	const bySection = groupBySection(view, rows, coverage);
 	const authoredKeys = new Set(view.authoredSectionsOf(key).map((section) => section.key));
 	const requiredKeys = new Set(view.requiredSectionsOf(key).map((section) => section.key));
 
+	const answerOf = (row: Definition): ArtifactAnswer => ({
+		definitionId: row.visibility === 'restricted' && !seeRestricted ? null : row.id,
+		title: seeRestricted ? definitionName(view, row, locale) : publicName(view, row, locale),
+		refs: refsAnswered(view, coverage.get(row.id)),
+		status: statuses.definitions.get(row.id)?.status ?? 'drafting',
+		provisional: row.provisional,
+		restricted: row.visibility === 'restricted'
+	});
+
 	const sections: ArtifactSection[] = view.sectionsOf(key).map((section) => {
-		const row = rows.get(section.key);
-		const restricted = row?.visibility === 'restricted';
-		const hidden = restricted && !seeRestricted;
+		const state = statuses.sections.get(section.key);
 		return {
 			key: section.key,
 			title: view.localise(section.i18n, locale).value.title,
@@ -117,10 +155,12 @@ export function artifactDetail(ctx: Ctx, key: string, options: { db?: Db } = {})
 				.sort(compareRefs),
 			counted: requiredKeys.has(section.key),
 			optional: authoredKeys.has(section.key) && !requiredKeys.has(section.key),
-			definitionId: hidden ? null : (row?.id ?? null),
-			status: statuses.get(section.key)?.status ?? 'not_started',
-			provisional: row?.provisional ?? false,
-			restricted
+			answered: answered.has(section.key),
+			status: state?.status ?? 'not_started',
+			partly: state?.partly ?? null,
+			startClause: answers.get(section.key)?.open[0]?.key ?? null,
+			discussionId: openWork.get(section.key)?.[0]?.id ?? null,
+			definitions: (bySection.get(section.key) ?? []).map(answerOf)
 		};
 	});
 
@@ -143,53 +183,54 @@ export function artifactDetail(ctx: Ctx, key: string, options: { db?: Db } = {})
 		}));
 
 	// The three things compliance reads, then work already under way.
-	const restrictedHere = new Set(
-		restrictedInClosedLayers(db, ctx.community.id, standard.row.id, view)
-			.filter((entry) => authoredKeys.has(entry.sectionKey))
-			.map((entry) => entry.sectionKey)
+	const hidden = new Set(
+		restrictedInClosedLayers(db, ctx.community.id, standard.row.id, view).map(
+			(entry) => entry.definitionId
+		)
 	);
 	const counted = sections.filter((section) => section.counted);
+	const adoptedRows = counted.flatMap((section) =>
+		(bySection.get(section.key) ?? []).filter((row) => row.adoptedVersionId !== null)
+	);
+	const about = (row: Definition): DefinitionBlocker => {
+		const { title, definitionId } = answerOf(row);
+		return { sectionKey: row.sectionKey!, title, definitionId };
+	};
 	const blockers: Blocker[] = [
 		...counted
-			.filter((section) => !answered.has(section.key))
+			.filter((section) => !section.answered && section.partly === null)
 			.map((section) => ({
 				kind: 'missing' as const,
 				sectionKey: section.key,
 				title: section.title,
 				question: section.question
 			})),
-		...counted
-			.filter((section) => answered.has(section.key) && section.provisional)
-			.map((section) => ({
-				kind: 'provisional' as const,
-				sectionKey: section.key,
-				title: section.title,
-				definitionId: section.definitionId
-			})),
-		...counted
-			.filter((section) => restrictedHere.has(section.key))
-			.map((section) => ({
-				kind: 'restricted' as const,
-				sectionKey: section.key,
-				title: section.title,
-				definitionId: section.definitionId
-			})),
-		...counted
-			.filter(
-				(section) =>
-					section.definitionId !== null &&
-					answered.has(section.key) &&
-					statuses.get(section.key)?.rediscussed
-			)
-			.map((section) => ({
-				kind: 'open_proposal' as const,
-				sectionKey: section.key,
-				title: section.title,
-				definitionId: section.definitionId!
-			}))
+		...counted.flatMap((section) =>
+			section.partly === null
+				? []
+				: [
+						{
+							kind: 'open_clauses' as const,
+							sectionKey: section.key,
+							title: section.title,
+							refs: section.partly.open
+						}
+					]
+		),
+		...adoptedRows
+			.filter((row) => row.provisional)
+			.map((row) => ({ kind: 'provisional' as const, ...about(row) })),
+		...adoptedRows
+			.filter((row) => hidden.has(row.id))
+			.map((row) => ({ kind: 'restricted' as const, ...about(row) })),
+		...adoptedRows
+			.filter((row) => statuses.definitions.get(row.id)?.rediscussed)
+			.map((row) => ({ kind: 'open_proposal' as const, ...about(row) }))
+			// A proposal on a rule this reader may not open is not theirs to act on.
+			.filter((entry) => entry.definitionId !== null)
 	];
 
-	const adoptedHere = [...rows.values()].filter(
+	const adoptedHere = rows.filter(
 		(row) =>
 			row.scope === 'standard' && row.adoptedVersionId !== null && authoredKeys.has(row.sectionKey!)
 	);
@@ -229,7 +270,7 @@ export function artifactDetail(ctx: Ctx, key: string, options: { db?: Db } = {})
 /**
  * What the community decided, section by section, as this reader may read it.
  *
- * The page listed which definition answers each section and never the words —
+ * The page listed which definitions answer each section and never the words —
  * a member could see that the Purpose Charter was adopted and not what it
  * says. Through `renderArtifact`, the renderer the public page and the export
  * use, with the reader's own audience: a restricted definition comes back
@@ -238,7 +279,7 @@ export function artifactDetail(ctx: Ctx, key: string, options: { db?: Db } = {})
  */
 function adoptedText(db: Db, ctx: Ctx, key: string): RenderedSection[] {
 	const rendered = renderArtifact(db, asSignedIn(ctx), key);
-	return rendered ? rendered.sections.filter((section) => section.body !== null) : [];
+	return rendered ? rendered.sections.filter((section) => section.answers.length > 0) : [];
 }
 
 export type ArtifactRow = {
@@ -251,10 +292,12 @@ export type ArtifactRow = {
 	answered: number;
 	/** Of sections answered — progress, never compliance (`provenance-ui` D4). */
 	percent: number;
+	/** Something here is adopted, though perhaps no section is fully answered. */
+	started: boolean;
 	complete: boolean;
 	published: boolean;
 	/**
-	 * The first section still without an adopted definition — where "Start it"
+	 * The first section not fully answered yet — where "Start it"
 	 * should land, so the button opens the work rather than the top of a page
 	 * somebody then has to read through.
 	 */
@@ -296,7 +339,8 @@ export function listArtifacts(
 	const standard = activeStandardView(db, ctx);
 	if (!standard) return null;
 
-	const answered = answeredSections(db, standard.row.id);
+	const answers = sectionAnswers(db, standard);
+	const answered = answeredIn(answers);
 	/**
 	 * What a stranger can see, asked as a stranger.
 	 *
@@ -323,6 +367,9 @@ export function listArtifacts(
 				answered: progress.answered,
 				percent:
 					progress.authored === 0 ? 0 : Math.round((progress.answered / progress.authored) * 100),
+				started: standard.view
+					.requiredSectionsOf(artifact.key)
+					.some((section) => answers.get(section.key)?.adopted),
 				complete: progress.complete,
 				published: published.has(artifact.key),
 				firstMissing: progress.missing[0] ?? null
@@ -337,7 +384,7 @@ export function listArtifacts(
 			required: required.length,
 			complete: required.filter((a) => a.complete).length,
 			optional: artifacts.length - required.length,
-			notStarted: required.filter((a) => a.answered === 0).length,
+			notStarted: required.filter((a) => !a.started).length,
 			published: artifacts.filter((a) => a.published).length,
 			mandatoryIncomplete: required.filter((a) => !a.complete).length
 		}

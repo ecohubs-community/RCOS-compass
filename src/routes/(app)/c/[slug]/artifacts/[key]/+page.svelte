@@ -4,6 +4,7 @@
 	import { links } from '#lib/links.ts';
 	import { useTime } from '#lib/time/use-time.ts';
 	import StatusChip from '#lib/components/ui/StatusChip.svelte';
+	import OpenClauses from '#lib/components/ui/OpenClauses.svelte';
 	import CitedClauses from '#lib/components/ui/CitedClauses.svelte';
 	import Markdown from '#lib/components/ui/Markdown.svelte';
 	import { setMentionLabels } from '#lib/components/ui/mentions.ts';
@@ -32,6 +33,7 @@
 	const blockerLabel = (kind: string) =>
 		({
 			missing: m.artifact_blocker_missing,
+			open_clauses: m.artifact_blocker_open_clauses,
 			provisional: m.artifact_blocker_provisional,
 			restricted: m.artifact_blocker_restricted,
 			open_proposal: m.artifact_blocker_open
@@ -68,10 +70,7 @@
 		<ol class="mt-2 flex gap-1" aria-hidden="true">
 			{#each counted as section (section.key)}
 				<li
-					class="h-2 flex-1 rounded-full {section.status === 'adopted' ||
-					section.status === 'needs_review'
-						? 'bg-accent'
-						: 'bg-fg-muted/25'}"
+					class="h-2 flex-1 rounded-full {section.answered ? 'bg-accent' : 'bg-fg-muted/25'}"
 				></li>
 			{/each}
 		</ol>
@@ -85,11 +84,20 @@
 				<!-- A list of cards at every width: it reads on a phone without becoming a table first. -->
 				<ul class="mt-3 flex flex-col gap-2">
 					{#each a.sections as section (section.key)}
-						<li class="border-border rounded-(--radius-card) border p-3">
+						{@const only = section.definitions[0]}
+						<!-- One unnamed definition answering the whole section: its title is the link. -->
+						{@const whole =
+							section.definitions.length === 1 &&
+							section.partly === null &&
+							only?.title === section.title}
+						<li
+							id="section-{section.key}"
+							class="border-border scroll-mt-20 rounded-(--radius-card) border p-3"
+						>
 							<div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-								{#if section.definitionId}
+								{#if whole && only?.definitionId}
 									<a
-										href={links.definition(slug, section.definitionId)}
+										href={links.definition(slug, only.definitionId)}
 										class="text-fg min-w-0 flex-1 font-medium underline underline-offset-2"
 										>{section.title}</a
 									>
@@ -97,9 +105,18 @@
 									<span class="text-fg min-w-0 flex-1 font-medium">{section.title}</span>
 								{/if}
 								{#if section.counted || section.optional}
-									<StatusChip status={section.status} />
-									{#if section.provisional}<StatusChip modifier="provisional" />{/if}
-									{#if section.restricted}
+									{#if section.partly}
+										<span class="text-fg-secondary text-meta" data-tabular
+											>{m.section_partly({
+												answered: section.partly.answered,
+												countable: section.partly.countable
+											})}</span
+										>
+									{:else}
+										<StatusChip status={section.status} />
+									{/if}
+									{#if whole && only?.provisional}<StatusChip modifier="provisional" />{/if}
+									{#if whole && only?.restricted}
 										<span class="text-fg-muted text-meta">{m.artifact_restricted()}</span>
 									{/if}
 									{#if section.optional}
@@ -120,16 +137,61 @@
 									/>
 								</p>
 							{/if}
-							{#if (section.counted || section.optional) && section.status === 'not_started' && data.can.discuss}
+							{#if section.partly}
+								<p class="text-meta text-fg-secondary mt-1">
+									<OpenClauses
+										label={m.section_still_open()}
+										refs={section.partly.open}
+										hrefFor={(ref) => links.clause(slug, ref)}
+									/>
+								</p>
+							{/if}
+							{#if !whole && section.definitions.length > 0}
+								<ul class="border-border mt-2 flex flex-col gap-1 border-l-2 pl-3">
+									{#each section.definitions as row, index (row.definitionId ?? index)}
+										<li class="flex flex-wrap items-center gap-x-3 gap-y-1">
+											{#if row.definitionId}
+												<a
+													href={links.definition(slug, row.definitionId)}
+													class="text-fg inline-flex min-h-11 min-w-0 items-center underline underline-offset-2"
+													>{row.title}</a
+												>
+											{:else}
+												<span class="text-fg inline-flex min-h-11 items-center">{row.title}</span>
+											{/if}
+											{#if row.refs.length > 0}
+												<span class="text-fg-muted text-meta" data-tabular
+													>{row.refs.map((ref) => `§${ref}`).join(' · ')}</span
+												>
+											{/if}
+											<StatusChip status={row.status} />
+											{#if row.provisional}<StatusChip modifier="provisional" />{/if}
+											{#if row.restricted}
+												<span class="text-fg-muted text-meta">{m.artifact_restricted()}</span>
+											{/if}
+										</li>
+									{/each}
+								</ul>
+							{/if}
+							{#if section.partly && section.discussionId}
+								<a
+									href={links.discussion(slug, section.discussionId)}
+									class="text-accent-fg mt-2 inline-flex min-h-11 items-center underline underline-offset-2"
+									>{m.path_open_discussion()}</a
+								>
+							{:else if (section.counted || section.optional) && (section.status === 'not_started' || section.partly) && data.can.discuss}
 								<!-- eslint-disable svelte/no-navigation-without-resolve -- `links.startDiscussion` is a `resolve` with a query appended. -->
 								<a
 									href={links.startDiscussion(
 										slug,
-										{ sectionKey: section.key, clauseKey: null },
+										{
+											sectionKey: section.key,
+											clauseKey: section.partly ? section.startClause : null
+										},
 										section.question
 									)}
 									class="text-accent-fg mt-2 inline-flex min-h-11 items-center underline underline-offset-2"
-									>{m.artifact_start()}</a
+									>{section.partly ? m.artifact_start_open() : m.artifact_start()}</a
 								>
 								<!-- eslint-enable svelte/no-navigation-without-resolve -->
 							{/if}
@@ -170,21 +232,26 @@
 						{#each data.text as section (section.key)}
 							<article class="border-border border-l-2 pl-4">
 								<h3 class="text-fg font-medium">{section.title}</h3>
-								<p class="text-fg-muted text-meta mt-0.5">
-									{#if section.adopted?.decisionRef}
-										<a
-											href={links.decision(slug, section.adopted.decisionRef)}
-											class="underline underline-offset-2"
-											data-tabular>{section.adopted.decisionRef}</a
-										>
-										·
-									{/if}
-									{#if section.adopted}{time.date(section.adopted.adoptedAt)}{/if}
-									{#if section.provisional}
-										<StatusChip modifier="provisional" />
-									{/if}
-								</p>
-								<Markdown blocks={section.body} class="mt-2 font-serif leading-relaxed" />
+								{#each section.answers as answer (answer.definitionId)}
+									<div class="not-first-of-type:mt-5">
+										{#if answer.name}<h4 class="text-fg mt-2 font-medium">{answer.name}</h4>{/if}
+										<p class="text-fg-muted text-meta mt-0.5">
+											{#if answer.adopted.decisionRef}
+												<a
+													href={links.decision(slug, answer.adopted.decisionRef)}
+													class="underline underline-offset-2"
+													data-tabular>{answer.adopted.decisionRef}</a
+												>
+												·
+											{/if}
+											{time.date(answer.adopted.adoptedAt)}
+											{#if answer.provisional}
+												<StatusChip modifier="provisional" />
+											{/if}
+										</p>
+										<Markdown blocks={answer.body} class="mt-2 font-serif leading-relaxed" />
+									</div>
+								{/each}
 							</article>
 						{/each}
 					</div>
@@ -202,9 +269,14 @@
 					<p class="text-fg-secondary mt-2">{m.artifact_no_blockers()}</p>
 				{:else}
 					<ul class="mt-2 flex flex-col gap-2">
-						{#each a.blockers as blocker (blocker.kind + blocker.sectionKey)}
+						{#each a.blockers as blocker, index (index)}
 							<li class="text-meta">
-								{#if blocker.kind !== 'missing' && blocker.definitionId}
+								{#if blocker.kind === 'missing' || blocker.kind === 'open_clauses'}
+									<a
+										href="#section-{blocker.sectionKey}"
+										class="text-fg underline underline-offset-2">{blocker.title}</a
+									>
+								{:else if blocker.definitionId}
 									<a
 										href={links.definition(slug, blocker.definitionId)}
 										class="text-fg underline underline-offset-2">{blocker.title}</a
@@ -212,7 +284,10 @@
 								{:else}
 									<span class="text-fg">{blocker.title}</span>
 								{/if}
-								<span class="text-fg-secondary">— {blockerLabel(blocker.kind)}</span>
+								<span class="text-fg-secondary"
+									>— {blockerLabel(blocker.kind)}{#if blocker.kind === 'open_clauses'}:
+										{blocker.refs.map((ref) => `§${ref}`).join(', ')}{/if}</span
+								>
 							</li>
 						{/each}
 					</ul>

@@ -151,7 +151,9 @@ describe('the same artifact, three ways', () => {
 		// The structure is what the HTML page consumes; the Markdown is derived
 		// from the same structure. Both must carry the community's text, the
 		// section it answers, and the local addition's label.
-		expect(rendered.sections.some((s) => s.body?.includes('steward this land'))).toBe(true);
+		expect(
+			rendered.sections.some((s) => s.answers.some((a) => a.body.includes('steward this land')))
+		).toBe(true);
 		expect(markdown).toContain('steward this land together');
 		expect(markdown).toContain(rendered.title);
 
@@ -172,7 +174,7 @@ describe('the same artifact, three ways', () => {
 
 	it('says plainly where a community has not decided yet', () => {
 		const rendered = renderArtifact(db, asSignedIn(ana), ARTIFACT.key)!;
-		expect(rendered.sections.every((section) => section.body === null)).toBe(true);
+		expect(rendered.sections.every((section) => section.answers.length === 0)).toBe(true);
 		// Not an empty heading, which reads as a rendering bug rather than as the
 		// truthful "they have not got to this yet".
 		expect(artifactToMarkdown(rendered)).toContain('Not yet decided');
@@ -188,11 +190,11 @@ describe('a rendering carries only what its reader may see', () => {
 
 		const rendered = renderArtifact(db, anonymousIn(ana.community.id), ARTIFACT.key)!;
 
-		expect(rendered.sections.find((s) => s.key === SECTION.key)!.body).toContain(
+		expect(rendered.sections.find((s) => s.key === SECTION.key)!.answers[0]!.body).toContain(
 			'steward this land'
 		);
 		if (other) {
-			expect(rendered.sections.find((s) => s.key === other.key)!.body).toBeNull();
+			expect(rendered.sections.find((s) => s.key === other.key)!.answers).toEqual([]);
 		}
 		expect(artifactToMarkdown(rendered)).not.toContain('Something we have not published');
 	});

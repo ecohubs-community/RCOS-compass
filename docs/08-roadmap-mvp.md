@@ -40,7 +40,8 @@ before the next phase starts. No phase is "done" because its tickets are closed.
 
 The schema-blocking decisions are settled (`07-spec-review-log.md` Pass 3):
 clause references are the `(standard, version, ref)` triple with document-section
-refs; one owning definition per clause; first-run supports both the import path
+refs; one owning section per clause (a community may answer it in several
+definitions since `definitions-answer-clauses`); first-run supports both the import path
 and the blank-slate path with neither forced. What remains here is execution.
 
 Carry-over from those decisions:

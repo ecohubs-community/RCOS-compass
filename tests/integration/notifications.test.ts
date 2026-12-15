@@ -13,7 +13,6 @@ import {
 	communityStandard,
 	membership
 } from '../../src/lib/server/db/schema/tenancy.js';
-import { freeze } from '../../src/lib/server/services/decisions.js';
 import { erasePerson } from '../../src/lib/server/services/erasure.js';
 import {
 	addMessage,
@@ -36,6 +35,7 @@ import {
 } from '../../src/lib/server/mail/index.js';
 import { getStandard } from '../../src/lib/server/standard/index.js';
 import { createTestDb } from '../support/db.js';
+import { freezeWholeSection } from '../support/freeze.js';
 import { catchRefusal } from '../support/errors.js';
 import { makeCommunity, makeMembership, makeUser } from '../support/factories.js';
 
@@ -230,7 +230,7 @@ describe('a member is told what happened where they can act on it', () => {
 	it('tells the whole community when a decision is frozen', () => {
 		const thread = threadWith(ana);
 		addProposal(ana, { discussionId: thread.id, body: 'The rule.' }, { db });
-		freeze(
+		freezeWholeSection(
 			ana,
 			{
 				discussionId: thread.id,
@@ -252,7 +252,7 @@ describe('a member is told what happened where they can act on it', () => {
 	it('writes the rows with the decision, not after it', () => {
 		const thread = threadWith(ana);
 		addProposal(ana, { discussionId: thread.id, body: 'The rule.' }, { db });
-		freeze(
+		freezeWholeSection(
 			ana,
 			{
 				discussionId: thread.id,
@@ -290,7 +290,7 @@ describe('a member who has left is told nothing', () => {
 
 		const thread = threadWith(ana);
 		addProposal(ana, { discussionId: thread.id, body: 'The rule.' }, { db });
-		freeze(
+		freezeWholeSection(
 			ana,
 			{
 				discussionId: thread.id,
@@ -487,7 +487,7 @@ describe('what a list shows, and what it no longer may', () => {
 	function frozenDecision() {
 		const thread = threadWith(ana);
 		addProposal(ana, { discussionId: thread.id, body: 'The rule.' }, { db });
-		return freeze(
+		return freezeWholeSection(
 			ana,
 			{
 				discussionId: thread.id,

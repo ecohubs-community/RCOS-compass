@@ -5,7 +5,6 @@ import { newId } from '../../src/lib/server/db/id.js';
 import { setDbForTests, type Db } from '../../src/lib/server/db/index.js';
 import { communityStandard } from '../../src/lib/server/db/schema/tenancy.js';
 import { gettingStarted, isNewMember, waitingOn } from '../../src/lib/server/services/dashboard.js';
-import { freeze } from '../../src/lib/server/services/decisions.js';
 import {
 	addMessage,
 	addProposal,
@@ -19,6 +18,7 @@ import { setRiskProfile } from '../../src/lib/server/services/risk-profile.js';
 import { getStandard } from '../../src/lib/server/standard/index.js';
 import { getVotingProvider } from '../../src/lib/server/voting/index.js';
 import { createTestDb } from '../support/db.js';
+import { freezeWholeSection } from '../support/freeze.js';
 import { makeCommunity, makeMembership, makeUser } from '../support/factories.js';
 
 /**
@@ -145,7 +145,7 @@ describe('what is waiting on a member', () => {
 
 	it('drops a proposal once it is frozen', () => {
 		const { thread } = tabled();
-		freeze(
+		freezeWholeSection(
 			ana,
 			{
 				discussionId: thread.id,
@@ -261,7 +261,7 @@ describe('getting started', () => {
 
 	it('goes away after the first decision, interview or not', () => {
 		const { thread } = tabled();
-		freeze(
+		freezeWholeSection(
 			ana,
 			{
 				discussionId: thread.id,

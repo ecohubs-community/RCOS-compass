@@ -104,15 +104,16 @@ describe('a definition answers one section, or nothing at all', () => {
 		expect(created.communityStandardId).toBeTruthy();
 	});
 
-	it('offers the existing one rather than a second for the same section', () => {
+	it('asks a second one for the same section to go by its own name', () => {
 		createDefinition(
 			ctx,
 			{ scope: 'standard', sectionKey: 'purpose-charter.primary-purpose' },
 			{ db }
 		);
 
-		// The index would refuse it anyway; asking first means the member is told
-		// what to do instead of being shown a constraint violation.
+		// Two unnamed definitions would both go by the section's title, and nobody
+		// could tell them apart. The index would refuse it anyway; asking first
+		// means the member is told what to do.
 		const refusal = catchRefusal(() =>
 			createDefinition(
 				ctx,
@@ -121,10 +122,34 @@ describe('a definition answers one section, or nothing at all', () => {
 			)
 		);
 
-		expect(refusal?.status).toBe(409);
-		expect(refusal?.message).toMatch(/already has a definition/);
+		expect(refusal?.status).toBe(400);
 		expect(db.select().from(definition).all()).toHaveLength(1);
+
+		const second = createDefinition(
+			ctx,
+			{
+				scope: 'standard',
+				sectionKey: 'purpose-charter.primary-purpose',
+				title: '  What we are for  '
+			},
+			{ db }
+		);
+		expect(second.title).toBe('What we are for');
 	});
+
+	it.each(['Primary Purpose', 'primary purpose ', 'What we are for', 'WHAT WE ARE FOR', ' '])(
+		'refuses the name "%s" where it is already taken, or is none',
+		(title) => {
+			const sectionKey = 'purpose-charter.primary-purpose';
+			createDefinition(ctx, { scope: 'standard', sectionKey }, { db });
+			createDefinition(ctx, { scope: 'standard', sectionKey, title: 'What we are for' }, { db });
+			expect(
+				catchRefusal(() => createDefinition(ctx, { scope: 'standard', sectionKey, title }, { db }))
+					?.status
+			).toBe(400);
+			expect(db.select().from(definition).all()).toHaveLength(2);
+		}
+	);
 
 	it('creates as many local definitions as a community likes', () => {
 		for (const title of ['Quiet hours', 'Guests', 'Pets', 'Kitchen duty']) local(title);

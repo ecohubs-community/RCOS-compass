@@ -12,7 +12,9 @@ import {
 import { notification } from '../db/schema/notifications.js';
 import { community, membership, type Community } from '../db/schema/tenancy.js';
 import { notify, type NotifyScope } from '../services/notifications.js';
-import { definitionTitle } from '../services/search.js';
+import { standardViewFor } from '../services/completeness.js';
+import { communityLocale } from '../services/community-locale.js';
+import { publicName } from '../services/section-definitions.js';
 import { runClaimCheck } from './claim-check.js';
 import { dropStaleJoinRequests, eraseAbandonedJoinAccounts } from '../services/join-requests.js';
 
@@ -208,7 +210,12 @@ function tellReviewsDue(db: Db, scope: NotifyScope, home: Community, now: number
 		const recipient =
 			currentMembershipOf(db, home.id, authorId) ?? currentMembershipOf(db, home.id, row.createdBy);
 		if (!recipient) continue;
-		const title = definitionTitle(db, home.id, row);
+		// The recipient wrote it and may no longer be allowed to read it.
+		const title = publicName(
+			standardViewFor(db, home.id)?.view ?? null,
+			row,
+			communityLocale(db, home.id)
+		);
 		told += notify(db, scope, {
 			kind: 'definition.review_due',
 			subjectType: 'definition',

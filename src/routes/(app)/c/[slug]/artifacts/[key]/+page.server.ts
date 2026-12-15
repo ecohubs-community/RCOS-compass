@@ -20,11 +20,14 @@ export const load: PageServerLoad = ({ locals, params }) => {
 	return {
 		artifact,
 		/** The adopted words, parsed here so the page never renders markup it was handed. */
-		text: artifact.text.map((section) => ({ ...section, body: parseMarkdown(section.body!) })),
+		text: artifact.text.map((section) => ({
+			...section,
+			answers: section.answers.map((answer) => ({ ...answer, body: parseMarkdown(answer.body) }))
+		})),
 		/** Names for `@M-0042` in those words — as the thread they came from shows them. */
 		mentionLabels: mentionDirectory(
 			ctx,
-			artifact.text.map((section) => section.body!),
+			artifact.text.flatMap((section) => section.answers.map((answer) => answer.body)),
 			{ db: getDb() }
 		).labels,
 		can: { publish: ctxCan(ctx, 'artifact.publish'), discuss: ctxCan(ctx, 'discussion.create') }

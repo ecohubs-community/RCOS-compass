@@ -21,7 +21,9 @@ const FIELDS = [
 	'freeze_in_favour',
 	'freeze_attendees',
 	'freeze_review',
-	'freeze_rationale'
+	'freeze_rationale',
+	'freeze_answers',
+	'freeze_target'
 ] as const;
 
 afterEach(() => overwriteGetLocale(() => baseLocale));

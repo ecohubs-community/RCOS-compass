@@ -16,8 +16,8 @@
 	 * compliance, and never leaves the community (`provenance-ui` D4): compliance
 	 * stays yes or no (`services/claim.ts`), and the line above the list says so.
 	 */
-	const state = (artifact: { complete: boolean; answered: number }) =>
-		artifact.complete ? 'complete' : artifact.answered > 0 ? 'in_progress' : 'not_started';
+	const state = (artifact: { complete: boolean; started: boolean }) =>
+		artifact.complete ? 'complete' : artifact.started ? 'in_progress' : 'not_started';
 
 	const STATE_LABELS = {
 		complete: m.artifacts_status_complete,
@@ -149,7 +149,7 @@
 						href={links.artifact(slug, artifact.key)}
 						class="border-border hover:border-border-strong text-fg flex-none rounded-(--radius-control) border px-2.5 py-1"
 					>
-						{artifact.answered > 0 ? m.artifacts_open() : m.artifacts_start()}
+						{artifact.started ? m.artifacts_open() : m.artifacts_start()}
 					</a>
 				</li>
 			{/each}

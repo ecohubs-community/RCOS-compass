@@ -58,7 +58,9 @@ export function publishedArtifacts(db: Db, audience: Audience): PublicArtifact[]
 	for (const row of publishedSections) {
 		if (row.sectionKey === null) continue;
 		const at = (row.adoptedAt ?? row.createdAt)?.getTime();
-		if (at !== undefined) adoptedAtOf.set(row.sectionKey, at);
+		if (at === undefined) continue;
+		// A section can hold several; the newest adoption is the one that dates it.
+		adoptedAtOf.set(row.sectionKey, Math.max(at, adoptedAtOf.get(row.sectionKey) ?? 0));
 	}
 	// Answered but not yet adopted still counts as published — the definition row
 	// is world-visible, which is what a reader sees. The date is simply absent.

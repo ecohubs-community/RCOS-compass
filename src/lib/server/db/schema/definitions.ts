@@ -56,7 +56,11 @@ export const definition = sqliteTable(
 		}),
 		sectionKey: text('section_key'),
 
-		/** A local definition names itself; a standard one takes its title from the section. */
+		/**
+		 * A local definition names itself. The first standard one in a section has
+		 * none and is called by the section's title; every further one names itself.
+		 * Read it through `definitionName`, never on its own.
+		 */
 		title: text('title'),
 		layer: integer('layer'),
 		/** Why this rule exists — read in three years when nobody remembers. */
@@ -89,13 +93,15 @@ export const definition = sqliteTable(
 	},
 	(table) => [
 		/**
-		 * One answer per standard section — and, because it is partial, as many
-		 * local definitions as a community likes. A plain unique index would allow
-		 * exactly one row with a null section key, which is the opposite of what
-		 * §3a asks for.
+		 * As many definitions per section as a community needs, told apart by name:
+		 * at most one without a name of its own, and no two with the same one.
+		 * Partial, so a local definition — which names no section — is outside both.
 		 */
-		uniqueIndex('definition_section_idx')
+		uniqueIndex('definition_section_unnamed_idx')
 			.on(table.communityStandardId, table.sectionKey)
+			.where(sql`${table.sectionKey} is not null and ${table.title} is null`),
+		uniqueIndex('definition_section_title_idx')
+			.on(table.communityStandardId, table.sectionKey, table.title)
 			.where(sql`${table.sectionKey} is not null`),
 		index('definition_community_idx').on(table.communityId),
 		index('definition_artifact_idx').on(table.attachCommunityArtifactId),
@@ -175,9 +181,10 @@ export const definitionVersion = sqliteTable(
 );
 
 /**
- * Which definition answers which clause. Derived, rebuilt when a version is
- * adopted — and the unique key is the one-owning-definition-per-clause rule made
- * physical (docs/03 §4, "the single most important invariant in the pipeline").
+ * Which definitions answer which clause, as the steward confirmed at the freeze.
+ * Replaced for a definition when a version of it is adopted. A clause may be
+ * answered by several, and counts once (docs/03 §4) — so a reader asking how many
+ * clauses are answered counts distinct clauses, never rows.
  *
  * It exists so readiness is a count over an indexed table rather than a walk over
  * every definition asking the standard what it owns.
@@ -197,8 +204,8 @@ export const clauseCoverage = sqliteTable(
 			.references(() => definition.id, { onDelete: 'cascade' })
 	},
 	(table) => [
-		uniqueIndex('clause_coverage_idx').on(table.communityStandardId, table.clauseKey),
-		index('clause_coverage_definition_idx').on(table.definitionId)
+		uniqueIndex('clause_coverage_idx').on(table.definitionId, table.clauseKey),
+		index('clause_coverage_clause_idx').on(table.communityStandardId, table.clauseKey)
 	]
 );
 

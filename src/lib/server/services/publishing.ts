@@ -10,6 +10,7 @@ import { user } from '../db/schema/auth.js';
 import { community, membership } from '../db/schema/tenancy.js';
 import { reindex } from './visibility.js';
 import { activeStandardView } from './completeness.js';
+import { definitionName } from './section-definitions.js';
 import { allocateRef } from './decisions.js';
 import { personLabel } from './person.js';
 import { indexDecision } from './search.js';
@@ -271,12 +272,13 @@ function setArtifactPublished(
 			layer: artifact.layer,
 			toWorld,
 			// What was made public, quoted as the register quotes a freeze: each
-			// section and the version that answered it at that moment.
+			// definition, by its name, and the version it stood at. None of these is
+			// restricted — `applyOne` has just refused that.
 			contents: [
 				title,
 				...adopted.map(
 					(row) =>
-						`- ${standard.view.localise(standard.view.section(row.definition.sectionKey!)!.i18n, ctx.community.locale).value.title} — v${row.n}`
+						`- ${definitionName(standard.view, row.definition, ctx.community.locale)} — v${row.n}`
 				)
 			].join('\n')
 		});

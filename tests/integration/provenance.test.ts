@@ -7,7 +7,6 @@ import { definition, localDefinitionTouch } from '../../src/lib/server/db/schema
 import { createDefinition } from '../../src/lib/server/services/definitions.js';
 import { evidence } from '../../src/lib/server/db/schema/documents.js';
 import { communityStandard } from '../../src/lib/server/db/schema/tenancy.js';
-import { freeze } from '../../src/lib/server/services/decisions.js';
 import {
 	addMessage,
 	addProposal,
@@ -19,9 +18,10 @@ import {
 	evidenceForDefinition,
 	localDefinitionContext,
 	relatedDefinitions,
-	statusesBySection
+	standardStatuses
 } from '../../src/lib/server/services/provenance.js';
 import { createTestDb } from '../support/db.js';
+import { freezeWholeSection } from '../support/freeze.js';
 import { catchRefusal } from '../support/errors.js';
 import { makeCommunity, makeMembership, makeUser } from '../support/factories.js';
 
@@ -76,7 +76,7 @@ let key = 0;
 function frozenThread(about: Parameters<typeof openDiscussion>[1]['about'], body = 'Rule text.') {
 	const thread = openDiscussion(ctx, { title: 'Thread', about }, { db });
 	addProposal(ctx, { discussionId: thread.id, body }, { db });
-	freeze(
+	freezeWholeSection(
 		ctx,
 		{
 			discussionId: thread.id,
@@ -87,7 +87,7 @@ function frozenThread(about: Parameters<typeof openDiscussion>[1]['about'], body
 			tallyPresent: 9,
 			tallyFor: 9,
 			tallyAgainst: 0
-		} as Parameters<typeof freeze>[1],
+		} as Parameters<typeof freezeWholeSection>[1],
 		{ db }
 	);
 	return thread;
@@ -149,7 +149,7 @@ describe('versions and their decisions', () => {
 	it('lists every adopted version newest first, the latest marked current', () => {
 		const thread = frozenThread({ kind: 'clause', clauseKey: '3.6.1' }, 'v1 text');
 		addProposal(ctx, { discussionId: thread.id, body: 'v2 text' }, { db });
-		freeze(
+		freezeWholeSection(
 			ctx,
 			{
 				discussionId: thread.id,
@@ -160,7 +160,7 @@ describe('versions and their decisions', () => {
 				tallyPresent: 7,
 				tallyFor: 5,
 				tallyAgainst: 2
-			} as Parameters<typeof freeze>[1],
+			} as Parameters<typeof freezeWholeSection>[1],
 			{ db }
 		);
 		const versions = definitionVersions(memberCtx, definitionFor(VOLUNTARY).id, { db });
@@ -238,10 +238,10 @@ describe('derived status for many sections', () => {
 			{ title: 'Forced', about: { kind: 'section', sectionKey: FORCED, clauseKey: '3.6.3' } },
 			{ db }
 		);
-		const statuses = statusesBySection(ctx, { db });
+		const statuses = standardStatuses(ctx, { db }).sections;
 		expect(statuses.get(VOLUNTARY)).toMatchObject({ status: 'adopted', rediscussed: false });
-		expect(statuses.get(FORCED)).toMatchObject({ status: 'in_discussion', definitionId: null });
-		expect(statuses.has(NON_GOALS)).toBe(false);
+		expect(statuses.get(FORCED)).toMatchObject({ status: 'in_discussion', partly: null });
+		expect(statuses.get(NON_GOALS)).toMatchObject({ status: 'not_started', partly: null });
 	});
 
 	it('keeps an adopted definition adopted while it is argued again', () => {
@@ -254,7 +254,7 @@ describe('derived status for many sections', () => {
 			},
 			{ db }
 		);
-		expect(statusesBySection(ctx, { db }).get(VOLUNTARY)).toMatchObject({
+		expect(standardStatuses(ctx, { db }).sections.get(VOLUNTARY)).toMatchObject({
 			status: 'adopted',
 			rediscussed: true
 		});

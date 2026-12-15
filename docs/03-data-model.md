@@ -165,8 +165,9 @@ definition_version id | definition_id | n | body | plain_language | type enforce
                    | author_id | created_at | ai_assisted bool | ai_task? | linter_result (json)
                    | adopted_at? | decision_id? | supersedes_version_id?
 clause_coverage    community_id | community_standard_id | clause_key | definition_id
-                   | derived, rebuilt on adopt
-                   | UNIQUE(community_standard_id, clause_key)
+                   | what a steward confirmed at the freeze; replaced for a
+                   | definition when a version of it is adopted
+                   | UNIQUE(definition_id, clause_key)
 
 decision           id | community_id | seq | ref 'DEC-2026-014' | title | type constitutional|strategic|operational
                    | layer | mechanism | threshold | tally_present | tally_for | tally_against
@@ -280,7 +281,7 @@ visibility and transparency exceptions, search, export, the git mirror.
 | | `standard` | `local` |
 |---|---|---|
 | `section_key` | required | null |
-| `title` | from the section | authored by the community |
+| `title` | null for a section's first definition, which goes by the section's title; a name of its own for every further one | authored by the community |
 | `layer` | from the section | declared by the author — required by the *New definition* form; null only for rows written before it |
 | Attaches to | its artifact, via the section | exactly one of: an RCOS artifact, or a community artifact (*Community Agreements* when none is chosen) |
 | Clauses it touches | — | optional, in `local_definition_touch(definition_id, clause_key)`; shown as "Touches §7.2.1 … and satisfies none of them", never counted |
@@ -292,10 +293,11 @@ visibility and transparency exceptions, search, export, the git mirror.
 | Appears in the Path's ordered gaps | yes | only via a manual override |
 | Appears in exports and the public index | yes | yes, **labelled as a community addition** |
 
-The partial unique index matters: `UNIQUE(community_standard_id, section_key)`
-must be `WHERE section_key IS NOT NULL`, or a community could hold only one local
-definition. Both SQLite and Postgres support partial indexes, so this survives
-the migration in `00-architecture.md` §5.
+A section can hold several definitions (§4). Two partial unique indexes keep them
+apart: one unnamed definition per section, and every name once per section. Both
+are `WHERE section_key IS NOT NULL`, so local definitions stay unconstrained.
+Both SQLite and Postgres support partial indexes, so this survives the migration
+in `00-architecture.md` §5.
 
 ### 3a.1 The detail screen has no left column for a local definition
 
@@ -320,9 +322,15 @@ conflict check compares against.
 ## 3b. Artifact completeness with local content
 
 ```
-artifact_complete(a) := every AUTHORED, non-OPTIONAL section of a with
-                        scope='standard' has an adopted definition
+artifact_complete(a) := every AUTHORED, non-OPTIONAL section of a is answered
+section_answered(s)  := every countable clause s owns is answered by an adopted
+                        definition — or, for a section owning none, s has an
+                        adopted definition
 ```
+
+A section with an adopted text and a clause still open is neither answered nor
+untouched. Every surface says how many of its required clauses are answered and
+which are open, and the Path keeps it until none is.
 
 **Authored** is the section disposition the standard data carries
 (`docs/12-clause-ownership-report.md`). Of RCOS-Core 0.1's 118 sections, 94 are
@@ -384,19 +392,31 @@ a house rule as a standard requirement. Both failures are tested
 
 ## 4. Cardinality: the open question §10.5, resolved
 
-**One owning definition per clause, plus non-owning references.**
+**One owning section per clause in the standard; any number of definitions
+answering it in a community.** *(Revised 2026-12-15 by `definitions-answer-clauses`.
+Until then one definition answered a whole section, and the database refused a
+second.)*
 
-- `clause_coverage` has a unique key on `(community_standard_id, clause_key)` —
-  the rule holds *within a standard at a version*. Exit rules touch Layer 1 and
+- A definition answers the clauses a steward confirmed when it was frozen, and no
+  others. `clause_coverage` holds one row per definition and clause. The old rule
+  had a freeze record every clause of a section as answered: a text about §2.2.3
+  counted for §2.2.4 and §2.2.5 too, and no one had said so.
+- A clause counts **once** however many definitions answer it, so nothing is
+  double-counted. "Where did you define this?" names all of them.
+- Adding a definition never changes what another answers. Overwriting one is its
+  next version. When a section already has an adopted definition, the steward
+  says which of the two a freeze is.
+- Two texts on one clause can contradict each other. Compass says at the freeze
+  who answers the clause already; whether they agree is the community's to judge.
+- In the standard itself, ownership stays single. Exit rules touch Layer 1 and
   Layer 4; the Layer 1 section *owns* the clauses, and the Layer 4 section
   carries a `references` edge that renders as a cross-link and contributes
   nothing to readiness.
 - **Concretely:** RCOS 3.6.5 ("asset, role and responsibility separation MUST be
   defined prior to exit") is owned by the *Exit & separation* section. The
   Accountability Protocol's separation section links to it, shows its current
-  text, and is notified when it changes — but the clause is counted once, in one
-  place, and an auditor asking "where did you define this?" gets exactly one
-  answer.
+  text, and is notified when it changes — but the clause is counted once, in the
+  section that owns it.
 - A module section may **reference** a core clause. It may never **own** one.
 - **The published templates do not yet satisfy this rule**: 57 clauses are
   claimed by more than one section, from the harmless (three *In-Scope* sections
@@ -405,8 +425,7 @@ a house rule as a standard requirement. Both failures are tested
   those 57 into one `owner` plus `references` is a P1 task with a known size, and
   the CI check keeps it that way.
 - Rationale: readiness and compliance must be countable without double-counting,
-  and "which definition answers this clause" must have one answer when an auditor
-  asks.
+  and which section a clause belongs to must never be a matter of opinion.
 - Consequence for content authoring: every one of the 185 MUST clauses must be
   assigned to exactly one section in `standard/`. A CI check fails the build on
   an unassigned or doubly-assigned clause. This is the single most important
@@ -600,14 +619,14 @@ explanation and excluded from every denominator. Counting them would make 100%
 unreachable by construction; there are 12 such MUST clauses in core 0.1 alone
 (`09-standards-versions-modules.md` §5.3).
 
-**A clause is `satisfied`** when its owning definition has an adopted version.
+**A clause is `satisfied`** when an adopted definition is recorded as answering it.
 Being past its review date does **not** unsatisfy it — the rule exists, it is
 merely overdue for a look. Precisely:
 
 ```
-satisfied(clause)   := coverage exists ∧ definition.adopted_version_id ≠ null
-stale(clause)       := satisfied ∧ definition.review_due_at < now
-provisional(clause) := satisfied ∧ definition.provisional
+satisfied(clause)   := ∃ coverage row whose definition.adopted_version_id ≠ null
+stale(clause)       := satisfied ∧ any such definition.review_due_at < now
+provisional(clause) := satisfied ∧ any such definition.provisional
 ```
 
 **Readiness (inward, a percentage):**
@@ -636,7 +655,7 @@ labelled as such.
 compliant := every mandatory artifact is complete
            ∧ no definition satisfying a MUST clause is provisional
            ∧ no clause is uncovered
-artifact_complete := every section of the artifact has an adopted definition
+artifact_complete := every required section of the artifact is answered (§3b)
 ```
 
 Review-overdue does not break compliance (the artifact exists), but the public
@@ -718,8 +737,9 @@ The register is append-only; GDPR erasure is a right. Both hold, this way:
 ## 11. Indexes that are not optional
 
 `(community_id, …)` first on every tenant table. Specifically:
-`definition(community_id, section_key)` unique ·
-`clause_coverage(community_id, clause_key)` unique ·
+`definition(community_standard_id, section_key)` unique where unnamed, and unique
+with `title` (§12) · `clause_coverage(definition_id, clause_key)` unique ·
+`clause_coverage(community_standard_id, clause_key)` ·
 `decision(community_id, seq)` unique · `decision(community_id, decided_at desc)` ·
 `discussion(community_id, last_activity_at desc)` ·
 `evidence(community_id, clause_key)` · `audit_event(at desc)` ·
@@ -761,12 +781,14 @@ release. The community decides.
 
 ## 12. What the database enforces, and one thing it does not
 
-Three rules about definitions are held by the database itself, because they are
+Four rules about definitions are held by the database itself, because they are
 the ones an application bug would otherwise break quietly:
 
-- `definition_section_idx` — unique on `(community_standard_id, section_key)`
-  **where `section_key is not null`**, so a community cannot answer one section
-  twice while local definitions stay unconstrained.
+- `definition_section_unnamed_idx` and `definition_section_title_idx` — at most
+  one definition of a section without a name, and no name twice in a section,
+  **where `section_key is not null`**. The service refuses names that differ only
+  in case as well.
+- `clause_coverage_idx` — a definition is recorded for a clause once.
 - `definition_scope_section_ck` — `(scope = 'standard') = (section_key is not
   null)`, so scope and attachment can never disagree.
 - `definition_local_attach_ck` — exactly one `attach_*` key is set when the scope

@@ -24,7 +24,6 @@ import {
 import {
 	awaitingRatification,
 	decisionYear,
-	freeze,
 	getDecisionByRef,
 	listDecisions,
 	ratificationRecord
@@ -32,6 +31,7 @@ import {
 import { raiseObjection } from '../../src/lib/server/services/objections.js';
 import { getStandard } from '../../src/lib/server/standard/index.js';
 import { createTestDb } from '../support/db.js';
+import { freezeWholeSection } from '../support/freeze.js';
 import { catchRefusal } from '../support/errors.js';
 import { makeCommunity, makeMembership, makeUser } from '../support/factories.js';
 
@@ -108,7 +108,7 @@ function failAttendeeInserts() {
 
 let keyCounter = 0;
 const freezeIt = (who: Ctx, discussionId: string, overrides: Record<string, unknown> = {}) =>
-	freeze(
+	freezeWholeSection(
 		who,
 		{
 			discussionId,
@@ -120,7 +120,7 @@ const freezeIt = (who: Ctx, discussionId: string, overrides: Record<string, unkn
 			tallyFor: 9,
 			tallyAgainst: 0,
 			...overrides
-		} as Parameters<typeof freeze>[1],
+		} as Parameters<typeof freezeWholeSection>[1],
 		{ db }
 	);
 
@@ -239,7 +239,7 @@ describe('decision references are gapless and permanent', () => {
 describe('two different duplicates, and one key stops only the first', () => {
 	it('returns the same decision for the same key', () => {
 		const thread = threadWithProposal();
-		const first = freeze(
+		const first = freezeWholeSection(
 			ctx,
 			{
 				discussionId: thread.id,
@@ -250,7 +250,7 @@ describe('two different duplicates, and one key stops only the first', () => {
 			},
 			{ db }
 		);
-		const second = freeze(
+		const second = freezeWholeSection(
 			ctx,
 			{
 				discussionId: thread.id,

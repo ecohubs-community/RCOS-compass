@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { seedWithProposal, signIn, visit } from './support.js';
+import { seedWithProposal, signIn, tickEveryClause, visit } from './support.js';
 
 /**
  * The freeze opens where it can be read. `openspec/changes/pilot-blockers`,
@@ -30,6 +30,7 @@ test.describe('the freeze sheet', () => {
 		await present.getByLabel('Lena Vogt').check();
 
 		await sheet.getByLabel('Mechanism', { exact: true }).fill('consent');
+		await tickEveryClause(sheet);
 		await sheet.getByRole('button', { name: 'Record decision' }).click();
 		await expect(page).toHaveURL(new RegExp(`/c/${fixture.slug}/d/DEC-`));
 		// Nobody answered, so nobody was pre-selected: the one present is Lena.
@@ -103,6 +104,7 @@ test.describe('the freeze sheet', () => {
 		await expect(form.getByLabel('Mechanism', { exact: true })).toHaveValue('consent');
 
 		await form.getByLabel('Mechanism', { exact: true }).fill('consent, in the room');
+		await tickEveryClause(form);
 		await form.getByRole('button', { name: 'Record decision' }).click();
 		await expect(noScript).toHaveURL(new RegExp(`/c/${fixture.slug}/d/DEC-`));
 		await expect(noScript.locator('main')).toContainText('consent, in the room');
@@ -158,6 +160,7 @@ test.describe('the freeze summary', () => {
 		// Nothing anybody could know in advance stays a field.
 		await expect(sheet.getByLabel(/^Rationale/)).toBeVisible();
 
+		await tickEveryClause(sheet);
 		await sheet.getByRole('button', { name: 'Record decision' }).click();
 		await expect(page).toHaveURL(new RegExp(`/c/${fixture.slug}/d/DEC-`));
 		const record = page.locator('main');
@@ -180,6 +183,7 @@ test.describe('the freeze summary', () => {
 		await sheet.getByLabel('In favour', { exact: true }).fill('4');
 		const present = sheet.getByRole('group', { name: 'Who was present' });
 		await present.getByLabel('Lena Vogt').check();
+		await tickEveryClause(sheet);
 		await sheet.getByRole('button', { name: 'Record decision' }).click();
 
 		await expect(page).toHaveURL(new RegExp(`/c/${fixture.slug}/d/DEC-`));

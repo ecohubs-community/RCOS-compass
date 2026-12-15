@@ -49,7 +49,8 @@
 						<p class="text-fg font-medium">{title}</p>
 						{#if note}<p class="text-fg-muted text-meta mt-0.5">{note}</p>{/if}
 						<ul class="text-fg-secondary mt-2 list-inside list-disc">
-							{#each items as item (item)}
+							<!-- By position: two rules of one section can be listed by the same title. -->
+							{#each items as item, index (index)}
 								<li>{item}</li>
 							{/each}
 						</ul>
@@ -70,7 +71,7 @@
 			)}
 			{@render list(
 				'Adopted before you had a Decision Matrix',
-				latest.snapshot.provisional.map((p) => p.sectionKey ?? p.definitionId)
+				latest.snapshot.provisional.map((p) => p.title ?? p.sectionKey ?? p.definitionId)
 			)}
 			{@render list(
 				m.audit_restricted_heading(),
@@ -79,7 +80,7 @@
 			)}
 			{@render list(
 				'Past their review date',
-				latest.snapshot.pastReview.map((p) => p.sectionKey ?? p.definitionId)
+				latest.snapshot.pastReview.map((p) => p.title ?? p.sectionKey ?? p.definitionId)
 			)}
 			{@render list(
 				'Frozen over an unresolved objection',

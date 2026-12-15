@@ -15,7 +15,7 @@
 		isFallback: boolean;
 		sectionKey: string | null;
 		sectionTitle: string | null;
-		ours: { definitionId: string; body: string; adoptedAt: number } | null;
+		ours: { definitionId: string; title: string; body: string; adoptedAt: number }[];
 	};
 
 	let {
@@ -36,18 +36,23 @@
 	<p class="text-fg-secondary mt-1">{entry.definition}</p>
 
 	<div class="border-border/60 mt-3 border-t pt-3">
-		{#if entry.ours}
+		{#if entry.ours.length > 0}
 			<p class="text-fg-muted text-meta">
 				This community{#if entry.sectionTitle}
 					· {entry.sectionTitle}{/if}
 			</p>
-			<p class="text-fg-secondary mt-1">{entry.ours.body}</p>
-			<p class="mt-2">
-				<a
-					href={links.definition(slug, entry.ours.definitionId)}
-					class="text-fg text-meta underline underline-offset-2">Where this was decided</a
-				>
-			</p>
+			{#each entry.ours as ours (ours.definitionId)}
+				{#if entry.ours.length > 1}
+					<p class="text-fg mt-2 font-medium">{ours.title}</p>
+				{/if}
+				<p class="text-fg-secondary mt-1">{ours.body}</p>
+				<p class="mt-2">
+					<a
+						href={links.definition(slug, ours.definitionId)}
+						class="text-fg text-meta underline underline-offset-2">Where this was decided</a
+					>
+				</p>
+			{/each}
 		{:else if entry.sectionKey}
 			<!--
 				"Not defined yet" and "not something a community defines" are different

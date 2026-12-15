@@ -2,7 +2,12 @@ import { getDb } from '#lib/server/db/index.ts';
 import { activeStandardView, answeredSections } from '#lib/server/services/completeness.ts';
 import { definitionsBySection } from '#lib/server/services/definitions.ts';
 import { layerChecks } from '#lib/server/services/layer-checks.ts';
-import { statusesBySection } from '#lib/server/services/provenance.ts';
+import { standardStatuses } from '#lib/server/services/provenance.ts';
+import {
+	coverageByDefinition,
+	definitionName,
+	refsAnswered
+} from '#lib/server/services/section-definitions.ts';
 import type { PageServerLoad } from './$types';
 
 /**
@@ -20,9 +25,10 @@ export const load: PageServerLoad = ({ locals, url }) => {
 	if (!standard) return { artifacts: [], layers: [], counts: null, filters: { gapsOnly: false } };
 
 	const answered = answeredSections(db, standard.row.id);
-	const byId = definitionsBySection(ctx, { db });
+	const bySection = definitionsBySection(ctx, { db });
+	const coverage = coverageByDefinition(db, standard.row.id);
 	const gapsOnly = url.searchParams.get('gaps') === '1';
-	const statuses = statusesBySection(ctx, { db });
+	const statuses = standardStatuses(ctx, { db });
 
 	// Built once. `countableClauses()` re-filters all 213 clauses on every call,
 	// and this page has 94 sections to render.
@@ -59,18 +65,27 @@ export const load: PageServerLoad = ({ locals, url }) => {
 			const authored = standard.view.authoredSectionsOf(artifact.key);
 			const sections = authored
 				.map((section) => {
-					const definition = byId.get(section.key);
+					const state = statuses.sections.get(section.key);
 
 					return {
 						key: section.key,
 						title: standard.view.localise(section.i18n, ctx.community.locale as 'en').value.title,
 						refs: refsBySection.get(section.key) ?? [],
-						definitionId: definition?.id ?? null,
+						definitions: (bySection.get(section.key) ?? []).map((row) => ({
+							id: row.id,
+							title: definitionName(standard.view, row, ctx.community.locale),
+							refs: refsAnswered(standard.view, coverage.get(row.id)),
+							status: statuses.definitions.get(row.id)?.status ?? ('drafting' as const),
+							rediscussed: statuses.definitions.get(row.id)?.rediscussed ?? false,
+							provisional: row.provisional
+						})),
 						term: termBySection.get(section.key) ?? null,
 						// The one derived status, as the definition page and the index show it.
-						status: statuses.get(section.key)?.status ?? ('not_started' as const),
-						rediscussed: statuses.get(section.key)?.rediscussed ?? false,
-						provisional: definition?.provisional ?? false,
+						status: state?.status ?? ('not_started' as const),
+						rediscussed: state?.rediscussed ?? false,
+						/** Set when adopted text leaves required clauses open; no chip is true then. */
+						partly: state?.partly ?? null,
+						answered: answered.has(section.key),
 						optional: section.optional
 					};
 				})
@@ -78,7 +93,7 @@ export const load: PageServerLoad = ({ locals, url }) => {
 				.filter(
 					(section) =>
 						!gapsOnly ||
-						(!section.optional && section.status !== 'adopted' && section.status !== 'needs_review')
+						(!section.optional && !section.answered)
 				);
 			const required = authored.filter((section) => !section.optional);
 

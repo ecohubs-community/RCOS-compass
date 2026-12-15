@@ -25,8 +25,14 @@ import {
 } from '../../shared/definition-status.js';
 import { activeStandardView, sectionOf } from './completeness.js';
 import { ERASED_WITHOUT_COMMUNITY, personLabel } from './person.js';
-import { statusesBySection } from './provenance.js';
+import { standardStatuses } from './provenance.js';
 import { compareRefs } from './requirement.js';
+import {
+	concernsDefinition,
+	coverageByDefinition,
+	definitionName,
+	refsAnswered
+} from './section-definitions.js';
 
 /**
  * Every definition a community has, in one list. `openspec/changes/provenance-ui`
@@ -35,7 +41,7 @@ import { compareRefs } from './requirement.js';
  * Both kinds — answering the standard and the community's own — because a
  * member looking for "the rule about guests" does not know or care which kind
  * it is. Status comes from the same derivation the Standard browser and the
- * definition page use (`statusesBySection` for a standard definition), so one
+ * definition page use (`standardStatuses` for a standard definition), so one
  * definition reads the same on all three.
  *
  * A fixed number of queries whatever the size of the community: the
@@ -58,7 +64,12 @@ export type IndexRow = {
 	title: string;
 	/** The artifact it belongs to, as the filter names it. */
 	artifact: { key: string; title: string } | null;
-	/** The section's clause references; none for a local definition. */
+	/** The section it answers, when its name is not the section's own title. */
+	section: string | null;
+	/**
+	 * The clauses it answers. Before anything is adopted, the ones its section
+	 * asks about; none for a local definition.
+	 */
 	refs: string[];
 	/** The adopted version's number, or null while nothing is adopted. */
 	version: number | null;
@@ -127,10 +138,9 @@ export function listDefinitions(
 	);
 
 	// 4. Open discussions and the rounds open on them, mapped to a definition.
-	const byId = new Map(rows.map((row) => [row.id, row]));
-	const bySection = new Map(
-		rows.filter((row) => row.sectionKey).map((row) => [row.sectionKey!, row])
-	);
+	const coverage = standard
+		? coverageByDefinition(db, standard.row.id)
+		: new Map<string, Set<string>>();
 	const open = db
 		.select()
 		.from(discussion)
@@ -138,13 +148,13 @@ export function listDefinitions(
 		.all();
 	const threadsOf = new Map<string, (typeof open)[number][]>();
 	for (const thread of open) {
-		const owner = thread.definitionId
-			? byId.get(thread.definitionId)
-			: standard
-				? bySection.get(sectionOf(standard.view, thread) ?? '')
-				: undefined;
-		if (!owner) continue;
-		threadsOf.set(owner.id, [...(threadsOf.get(owner.id) ?? []), thread]);
+		const sectionKey = standard ? sectionOf(standard.view, thread) : null;
+		for (const row of rows) {
+			const concerned = standard
+				? concernsDefinition(standard.view, thread, sectionKey, row, coverage.get(row.id))
+				: thread.definitionId === row.id;
+			if (concerned) threadsOf.set(row.id, [...(threadsOf.get(row.id) ?? []), thread]);
+		}
 	}
 	const currentProposals = open
 		.map((thread) => thread.currentProposalPostId)
@@ -250,27 +260,25 @@ export function listDefinitions(
 		id ? (labels.get(id) ?? ERASED_WITHOUT_COMMUNITY) : null;
 
 	// The standard browser's derivation, so a standard definition reads the same there.
-	const sectionStatuses = statusesBySection(ctx, { db });
+	const statuses = standardStatuses(ctx, { db }).definitions;
 
 	const out = rows.map((row): IndexRow => {
 		const threads = threadsOf.get(row.id) ?? [];
 		const derived: DerivedStatus =
-			row.scope === 'standard' && row.sectionKey && sectionStatuses.has(row.sectionKey)
-				? sectionStatuses.get(row.sectionKey)!
-				: definitionStatus(
-						{
-							exists: true,
-							adopted: row.adoptedVersionId !== null,
-							openDiscussion: threads.length > 0,
-							openRound: threads.some(
-								(thread) =>
-									thread.currentProposalPostId !== null &&
-									openRounds.has(thread.currentProposalPostId)
-							),
-							reviewDueAt: row.reviewDueAt?.getTime() ?? null
-						},
-						now
-					);
+			statuses.get(row.id) ??
+			definitionStatus(
+				{
+					exists: true,
+					adopted: row.adoptedVersionId !== null,
+					openDiscussion: threads.length > 0,
+					openRound: threads.some(
+						(thread) =>
+							thread.currentProposalPostId !== null && openRounds.has(thread.currentProposalPostId)
+					),
+					reviewDueAt: row.reviewDueAt?.getTime() ?? null
+				},
+				now
+			);
 
 		const section = row.sectionKey ? standard?.view.section(row.sectionKey) : undefined;
 		const artifact = (() => {
@@ -320,14 +328,15 @@ export function listDefinitions(
 		return {
 			id: row.id,
 			scope: row.scope,
-			title:
-				row.scope === 'local'
-					? (row.title ?? '')
-					: section
-						? standard!.view.localise(section.i18n, locale).value.title
-						: (row.sectionKey ?? ''),
+			title: definitionName(standard?.view ?? null, row, locale),
+			section:
+				section && row.title ? standard!.view.localise(section.i18n, locale).value.title : null,
 			artifact,
-			refs: section ? [...section.ownsClauses].sort(compareRefs) : [],
+			refs: !section
+				? []
+				: row.adoptedVersionId !== null
+					? refsAnswered(standard!.view, coverage.get(row.id))
+					: [...section.ownsClauses].sort(compareRefs),
 			version: adopted?.version.n ?? null,
 			status: derived.status,
 			rediscussed: derived.rediscussed,

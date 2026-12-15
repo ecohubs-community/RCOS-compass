@@ -8,7 +8,6 @@ import { newId } from '../../src/lib/server/db/id.js';
 import { setDbForTests, type Db } from '../../src/lib/server/db/index.js';
 import { community } from '../../src/lib/server/db/schema/tenancy.js';
 import { communityStandard } from '../../src/lib/server/db/schema/tenancy.js';
-import { freeze } from '../../src/lib/server/services/decisions.js';
 import { addProposal, openDiscussion } from '../../src/lib/server/services/discussions.js';
 import { path } from '../../src/lib/server/services/path.js';
 import { compliance, readiness } from '../../src/lib/server/services/readiness.js';
@@ -20,6 +19,7 @@ import {
 } from '../../src/lib/server/services/risk-profile.js';
 import { getStandard } from '../../src/lib/server/standard/index.js';
 import { createTestDb } from '../support/db.js';
+import { freezeWholeSection } from '../support/freeze.js';
 import { catchRefusal } from '../support/errors.js';
 import { makeCommunity, makeMembership, makeUser } from '../support/factories.js';
 import { eq } from 'drizzle-orm';
@@ -180,7 +180,7 @@ describe('answering it changes the order and nothing else', () => {
 			{ db }
 		);
 		addProposal(ana, { discussionId: thread.id, body: 'A member may leave at any time.' }, { db });
-		freeze(
+		freezeWholeSection(
 			ana,
 			{
 				discussionId: thread.id,
@@ -188,7 +188,7 @@ describe('answering it changes the order and nothing else', () => {
 				title: 'Exit and separation',
 				type: 'strategic',
 				mechanism: 'consent'
-			} as Parameters<typeof freeze>[1],
+			} as Parameters<typeof freezeWholeSection>[1],
 			{ db }
 		);
 	}

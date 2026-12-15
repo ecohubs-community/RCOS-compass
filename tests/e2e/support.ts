@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 
 /**
  * The pieces both e2e specs need. They lived in each spec first and drifted
@@ -87,6 +87,16 @@ export async function proposeOnOpenThread(page: Page, text: string) {
 	await expect(page.getByRole('heading', { name: /^Responses to v/ })).toBeVisible();
 }
 
+/**
+ * Tick every clause a freeze form offers. Nothing is ticked for a steward, and
+ * specs about something else have no opinion on which clauses a text answers;
+ * `section-definitions.spec.ts` is the one that does.
+ */
+export async function tickEveryClause(form: Locator) {
+	const answers = form.getByRole('group', { name: 'What this text answers' });
+	for (const box of await answers.getByRole('checkbox').all()) await box.check();
+}
+
 /** Freeze the version on the table, with the least the form will accept. */
 export async function freezeOnOpenThread(page: Page, mechanism = 'consent') {
 	await page.getByRole('button', { name: /^Freeze v\d+$/ }).click();
@@ -98,5 +108,6 @@ export async function freezeOnOpenThread(page: Page, mechanism = 'consent') {
 	await expect(field.or(edit)).toBeVisible();
 	if (await edit.isVisible()) await edit.click();
 	await field.fill(mechanism);
+	await tickEveryClause(form);
 	await form.getByRole('button', { name: 'Record decision' }).click();
 }

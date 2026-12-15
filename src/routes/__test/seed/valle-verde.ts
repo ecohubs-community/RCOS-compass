@@ -70,9 +70,10 @@ export async function seedValleVerde(
 	// as owner: that is the edge a freeze follows from a discussion to a
 	// definition. Sections with no countable clause are answered another way and
 	// are not part of this fixture.
-	const clauseFor = new Map<string, string>();
+	const clausesOf = new Map<string, string[]>();
 	for (const clause of view.countableClauses()) {
-		if (clause.owner && !clauseFor.has(clause.owner)) clauseFor.set(clause.owner, clause.key);
+		if (!clause.owner) continue;
+		clausesOf.set(clause.owner, [...(clausesOf.get(clause.owner) ?? []), clause.key]);
 	}
 
 	const sectionsIn = (layer: number) =>
@@ -80,7 +81,7 @@ export async function seedValleVerde(
 			.authoredSections()
 			.filter((section) => view.artifact(section.artifact)?.layer === layer)
 			.map((section) => section.key)
-			.filter((key) => clauseFor.has(key));
+			.filter((key) => clausesOf.has(key));
 
 	const layer0 = sectionsIn(0);
 	const layer1 = sectionsIn(1);
@@ -92,7 +93,7 @@ export async function seedValleVerde(
 
 		const thread = openDiscussion(
 			ctx,
-			{ title, about: { kind: 'clause', clauseKey: clauseFor.get(sectionKey)! } },
+			{ title, about: { kind: 'clause', clauseKey: clausesOf.get(sectionKey)![0]! } },
 			{ db }
 		);
 		addProposal(
@@ -113,7 +114,9 @@ export async function seedValleVerde(
 				mechanism: 'consent',
 				tallyPresent: 21,
 				tallyFor: 21,
-				rationale: 'Agreed at the assembly.'
+				rationale: 'Agreed at the assembly.',
+				// The whole section: these rules were written to settle all of it.
+				answers: clausesOf.get(sectionKey)!
 			},
 			{ db }
 		);
@@ -126,7 +129,7 @@ export async function seedValleVerde(
 		ctx,
 		{
 			title: 'Can someone leave at any time?',
-			about: { kind: 'clause', clauseKey: clauseFor.get(unanswered!)! }
+			about: { kind: 'clause', clauseKey: clausesOf.get(unanswered!)![0]! }
 		},
 		{ db }
 	);

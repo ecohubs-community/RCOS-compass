@@ -1,11 +1,12 @@
 import { and, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { requirePermission, type Ctx } from '../auth/guard.js';
 import { getDb, type Db } from '../db/index.js';
-import { definition, definitionVersion } from '../db/schema/definitions.js';
+import { definition, definitionVersion, type Definition } from '../db/schema/definitions.js';
 import { transparencyException } from '../db/schema/visibility.js';
 import type { StandardView } from '../standard/index.js';
 import { activeStandardView, answeredSections, progressOf } from './completeness.js';
 import { compareRefs } from './requirement.js';
+import { publicName } from './section-definitions.js';
 
 /**
  * Whether each layer's artifacts are what the standard says artifacts must be.
@@ -193,7 +194,7 @@ export function layerChecks(ctx: Ctx, options: { db?: Db } = {}): LayerChecks[] 
 	// An adopted pointer whose version row is gone is the one way "versioned" fails.
 	const adoptedIds = new Set(adopted.map((row) => row.definition.id));
 	const pointing = db
-		.select({ id: definition.id, sectionKey: definition.sectionKey })
+		.select()
 		.from(definition)
 		.where(
 			and(
@@ -232,10 +233,9 @@ export function layerChecks(ctx: Ctx, options: { db?: Db } = {}): LayerChecks[] 
 		const section = sectionKey ? view.section(sectionKey) : undefined;
 		return section ? (view.artifact(section.artifact)?.layer ?? null) : null;
 	};
-	const titleOf = (sectionKey: string | null, fallback: string | null) => {
-		const section = sectionKey ? view.section(sectionKey) : undefined;
-		return section ? view.localise(section.i18n, locale).value.title : (fallback ?? 'Untitled');
-	};
+	// Listed for every member, restricted ones too: `publicName` keeps the
+	// community's own name for a hidden rule out of it.
+	const titleOf = (row: Definition) => publicName(view, row, locale);
 
 	return view.meta.layers.map(({ n: layer, name }) => {
 		const clauses = artifactClauses(view, layer);
@@ -243,7 +243,7 @@ export function layerChecks(ctx: Ctx, options: { db?: Db } = {}): LayerChecks[] 
 		const ruleRef = clauses.find((clause) => ARTIFACT_RULES[clause.key])?.ref;
 		const inLayer = adopted.filter((row) => sectionLayer(row.definition.sectionKey) === layer);
 		const item = (row: (typeof adopted)[number], reason: Reason, at?: number): CheckItem => ({
-			title: titleOf(row.definition.sectionKey, row.definition.title),
+			title: titleOf(row.definition),
 			definitionId: row.definition.id,
 			reason,
 			...(at === undefined ? {} : { at })
@@ -297,7 +297,7 @@ export function layerChecks(ctx: Ctx, options: { db?: Db } = {}): LayerChecks[] 
 								? 'not_met'
 								: 'met',
 					items: broken.map((row) => ({
-						title: titleOf(row.sectionKey, null),
+						title: titleOf(row),
 						definitionId: row.id,
 						reason: 'version_missing' as const
 					}))

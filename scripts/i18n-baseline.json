@@ -1,5 +1,5 @@
 {
-	"total": 197,
+	"total": 196,
 	"files": [
 		{
 			"path": "src/routes/(app)/c/[slug]/discussions/[id]/+page.svelte",
@@ -22,11 +22,11 @@
 			"count": 11
 		},
 		{
-			"path": "src/routes/(app)/c/[slug]/search/+page.svelte",
-			"count": 11
+			"path": "src/routes/(app)/c/[slug]/d/[ref]/+page.svelte",
+			"count": 10
 		},
 		{
-			"path": "src/routes/(app)/c/[slug]/d/[ref]/+page.svelte",
+			"path": "src/routes/(app)/c/[slug]/search/+page.svelte",
 			"count": 10
 		},
 		{

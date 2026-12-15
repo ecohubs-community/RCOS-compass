@@ -7,6 +7,7 @@
 	import IconGripVertical from '~icons/tabler/grip-vertical';
 	import IconPlus from '~icons/tabler/plus';
 	import { links } from '#lib/links.ts';
+	import OpenClauses from '#lib/components/ui/OpenClauses.svelte';
 	import CitedClauses from '#lib/components/ui/CitedClauses.svelte';
 
 	let { data, form } = $props();
@@ -196,6 +197,12 @@
 						cites={item.cites}
 						hrefFor={(ref) => links.clause(slug, ref)}
 						class="text-meta mt-1"
+					/>
+					<OpenClauses
+						label={m.section_still_open()}
+						refs={item.stillOpen}
+						hrefFor={(ref) => links.clause(slug, ref)}
+						class="text-fg-secondary text-meta mt-1"
 					/>
 
 					{#if item.override}

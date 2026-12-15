@@ -11,7 +11,7 @@ import { newId } from '../../src/lib/server/db/id.js';
 import { definition, definitionDraft } from '../../src/lib/server/db/schema/definitions.js';
 import { definitionSource, evidence, passage } from '../../src/lib/server/db/schema/documents.js';
 import { communityStandard } from '../../src/lib/server/db/schema/tenancy.js';
-import { post } from '../../src/lib/server/db/schema/discussions.js';
+import { discussion, post } from '../../src/lib/server/db/schema/discussions.js';
 import { runExtraction } from '../../src/lib/server/documents/extract-job.js';
 import { receiveUpload } from '../../src/lib/server/documents/storage.js';
 import {
@@ -30,10 +30,10 @@ import {
 	turnIntoDefinition
 } from '../../src/lib/server/services/evidence.js';
 import { readiness, compliance } from '../../src/lib/server/services/readiness.js';
-import { freeze } from '../../src/lib/server/services/decisions.js';
 import { addProposal, openDiscussion } from '../../src/lib/server/services/discussions.js';
 import { getStandard } from '../../src/lib/server/standard/index.js';
 import { createTestDb } from '../support/db.js';
+import { freezeWholeSection } from '../support/freeze.js';
 import { catchRefusal, catchRefusalAsync } from '../support/errors.js';
 import { makeCommunity, makeMembership, makeUser } from '../support/factories.js';
 
@@ -297,7 +297,7 @@ describe('the community-s own words, on their way to becoming binding', () => {
 			{ db }
 		);
 		addProposal(ctx, { discussionId: thread.id, body: 'A member may leave at any time.' }, { db });
-		freeze(
+		freezeWholeSection(
 			ctx,
 			{
 				discussionId: thread.id,
@@ -340,6 +340,56 @@ describe('the community-s own words, on their way to becoming binding', () => {
 		const discussionId = second.kind === 'proposal' ? second.discussionId : '';
 		const proposals = db.select().from(post).where(eq(post.discussionId, discussionId)).all();
 		expect(proposals[0]!.body).toContain('may leave at any time');
+	});
+
+	/** A text of three clauses' section, adopted as answering the first of them. */
+	function answeredInPart() {
+		const ref = (n: string) => view.clauseByRef(n)!.key;
+		const thread = openDiscussion(
+			ctx,
+			{ title: 'Out of scope', about: { kind: 'clause', clauseKey: ref('2.2.3') } },
+			{ db }
+		);
+		addProposal(ctx, { discussionId: thread.id, body: 'Private money is private.' }, { db });
+		freezeWholeSection(
+			ctx,
+			{
+				discussionId: thread.id,
+				idempotencyKey: 'out-of-scope',
+				title: 'Out of scope',
+				type: 'operational',
+				mechanism: 'consent',
+				answers: [ref('2.2.3')]
+			},
+			{ db }
+		);
+		const adopted = db.select().from(definition).get()!;
+		const made = (n: string) => {
+			const claim = mapPassage(ctx, { passageId: exitPassage().id, clause: n }, { db });
+			const result = turnIntoDefinition(ctx, claim.id, { db });
+			if (result.kind !== 'proposal') throw new Error('expected a proposal');
+			return db.select().from(discussion).where(eq(discussion.id, result.discussionId)).get()!;
+		};
+		return { adopted, made };
+	}
+
+	it('offers the words as a change to the definition that answers the clause', () => {
+		const { adopted, made } = answeredInPart();
+		expect(made('2.2.3').definitionId).toBe(adopted.id);
+		// The text in force is unchanged until a freeze.
+		expect(db.select().from(definition).all()).toEqual([
+			expect.objectContaining({ id: adopted.id, adoptedVersionId: adopted.adoptedVersionId })
+		]);
+	});
+
+	it('opens a discussion on the clause where the section’s definition does not answer it', () => {
+		const { adopted, made } = answeredInPart();
+		expect(made('2.2.4')).toMatchObject({
+			definitionId: null,
+			sectionKey: adopted.sectionKey,
+			clauseKey: view.clauseByRef('2.2.4')!.key
+		});
+		expect(db.select().from(definition).all()).toEqual([adopted]);
 	});
 
 	it('refuses to start from a mapping nobody has confirmed', () => {

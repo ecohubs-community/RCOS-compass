@@ -6,6 +6,15 @@ import Database from 'better-sqlite3';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { Ctx } from '../../src/lib/server/auth/guard.js';
+import { migrateDatabase, openDatabase } from '../../src/lib/server/db/index.js';
+import { user } from '../../src/lib/server/db/schema/auth.js';
+import { definition, definitionVersion } from '../../src/lib/server/db/schema/definitions.js';
+import { community, membership } from '../../src/lib/server/db/schema/tenancy.js';
+import { answeredSections } from '../../src/lib/server/services/completeness.js';
+import { freeze } from '../../src/lib/server/services/decisions.js';
+import { addProposal } from '../../src/lib/server/services/discussions.js';
+import { getStandard } from '../../src/lib/server/standard/index.js';
 
 /**
  * A migration must not eat rows that were already there.
@@ -617,6 +626,110 @@ describe('upgrading a database that already has rows in it', () => {
 		]);
 		expect(after.pragma('foreign_key_check')).toEqual([]);
 		after.close();
+	});
+
+	it('keeps what every definition answers, and links each decided discussion to its own', () => {
+		// Pinned to `definitions-answer-clauses`: clause coverage changes its key
+		// from one row per clause to one per definition and clause, and a thread
+		// that has decided something is linked to the definition it adopted.
+		const { folder } = previousMigrations('0032_yielding_kat_farrell');
+		const file = join(dir, 'answers.db');
+		const section = 'exit-protocol.voluntary-exit';
+		const owned = getStandard('rcos-core', '0.1')
+			.countableClauses()
+			.filter((clause) => clause.owner === section)
+			.map((clause) => clause.key);
+
+		const before = new Database(file);
+		before.pragma('foreign_keys = ON');
+		migrate(drizzle(before), { migrationsFolder: folder });
+		before.exec(`
+			insert into community (id, slug, name, locale, timezone, status, publish_names_policy,
+				ai_enabled, git_mirror_enabled, public_index_enabled, created_at, updated_at)
+			values ('c1', 'vv', 'Valle Verde', 'en', 'UTC', 'active', 'roles_and_counts', 0, 0, 0, 1, 1);
+
+			insert into user (id, name, email, email_verified, two_factor_enabled, locale, created_at, updated_at)
+			values ('u1', 'Ana', 'ana@example.org', 1, 0, 'en', 1, 1);
+
+			insert into membership (id, community_id, user_id, role, is_owner, rcos_state, joined_at, seq)
+			values ('m1', 'c1', 'u1', 'steward', 1, 'full', 1000, 1);
+
+			insert into community_standard (id, community_id, standard_id, version, status, adopted_at)
+			values ('cs1', 'c1', 'rcos-core', '0.1', 'active', 1);
+
+			insert into definition (id, community_id, scope, community_standard_id, section_key,
+				adopted_version_id, provisional, created_at, updated_at)
+			values ('def1', 'c1', 'standard', 'cs1', '${section}', 'v1', 1, 1, 1);
+
+			insert into decision (id, community_id, seq, ref, title, type, mechanism, proposal_text,
+				decided_at, idempotency_key)
+			values ('dec1', 'c1', 1, 'DEC-2026-001', 'Leaving', 'operational', 'consent',
+				'Anyone may leave.', 1, 'k1');
+
+			insert into definition_version (id, definition_id, n, body, decision_id, created_at)
+			values ('v1', 'def1', 1, 'Anyone may leave.', 'dec1', 1);
+
+			insert into discussion (id, community_id, title, clause_key, status, origin,
+				frozen_decision_id, opened_at, last_activity_at)
+			values ('decided', 'c1', 'Leaving', '${owned[0]}', 'frozen', 'clause', 'dec1', 1, 1),
+				('open', 'c1', 'Leaving, again', '${owned[1]}', 'open', 'clause', null, 2, 2);
+		`);
+		const cover = before.prepare(
+			`insert into clause_coverage (community_id, community_standard_id, clause_key, definition_id)
+			 values ('c1', 'cs1', ?, 'def1')`
+		);
+		for (const clauseKey of owned) cover.run(clauseKey);
+		const coverage = (db: Database.Database) =>
+			db.prepare('select * from clause_coverage order by clause_key').all();
+		const was = coverage(before);
+		expect(was).toHaveLength(owned.length);
+		before.close();
+
+		const { db, close } = openDatabase(file);
+		migrateDatabase(db);
+		const after = new Database(file);
+		expect(coverage(after)).toEqual(was);
+		expect(after.prepare('select id, definition_id from discussion order by id').all()).toEqual([
+			{ id: 'decided', definition_id: 'def1' },
+			// It has decided nothing, so whose it is stays a steward's answer.
+			{ id: 'open', definition_id: null }
+		]);
+		expect(after.pragma('foreign_key_check')).toEqual([]);
+		after.close();
+
+		// Kept as recorded: what counted as answered before still does.
+		expect(answeredSections(db, 'cs1').has(section)).toBe(true);
+
+		// And the thread's next decision is that definition's next version.
+		const ctx = {
+			user: db.select().from(user).get()!,
+			community: db.select().from(community).get()!,
+			membership: db.select().from(membership).get()!,
+			now: () => 10_000
+		} as Ctx;
+		addProposal(ctx, { discussionId: 'decided', body: 'Anyone may leave, any day.' }, { db });
+		freeze(
+			ctx,
+			{
+				discussionId: 'decided',
+				idempotencyKey: 'k2',
+				title: 'Leaving',
+				type: 'operational',
+				mechanism: 'consent',
+				answers: owned
+			},
+			{ db }
+		);
+		expect(db.select().from(definition).all()).toHaveLength(1);
+		expect(
+			db
+				.select()
+				.from(definitionVersion)
+				.all()
+				.map((row) => row.n)
+				.sort()
+		).toEqual([1, 2]);
+		close();
 	});
 
 	it('has a migration for every schema change', () => {

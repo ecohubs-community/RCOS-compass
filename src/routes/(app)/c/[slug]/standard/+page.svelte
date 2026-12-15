@@ -2,6 +2,7 @@
 	import StatusChip from '#lib/components/ui/StatusChip.svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import { links } from '#lib/links.ts';
+	import OpenClauses from '#lib/components/ui/OpenClauses.svelte';
 	import LayerChecks from '#lib/components/LayerChecks.svelte';
 
 	let { data } = $props();
@@ -68,10 +69,20 @@
 
 			<ul class="border-border mt-3 divide-y divide-(--color-border) rounded-(--radius-card) border">
 				{#each artifact.sections as section (section.key)}
+					{@const only = section.definitions[0]}
+					<!--
+						One unnamed definition answering the whole section is the section, so
+						its title is the link. Anything else — a second one, or clauses left
+						open — is listed underneath, each by its name.
+					-->
+					{@const whole =
+						section.definitions.length === 1 &&
+						section.partly === null &&
+						only?.title === section.title}
 					<li class="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5">
-						{#if section.definitionId}
+						{#if whole && only}
 							<a
-								href={links.definition(slug, section.definitionId)}
+								href={links.definition(slug, only.id)}
 								class="text-fg min-w-0 flex-1 truncate underline underline-offset-2"
 								>{section.title}</a
 							>
@@ -107,15 +118,52 @@
 									class="scroll-mt-20">{ref}</span
 								>{:else}no clause{/each}
 						</span>
-						<StatusChip status={section.status} />
+						{#if section.partly}
+							<span class="text-fg-secondary text-meta" data-tabular
+								>{m.section_partly({
+									answered: section.partly.answered,
+									countable: section.partly.countable
+								})}</span
+							>
+						{:else}
+							<StatusChip status={section.status} />
+						{/if}
 						{#if section.optional}
 							<span class="text-fg-muted text-meta">{m.section_optional()}</span>
 						{/if}
-						{#if section.rediscussed}
+						{#if section.rediscussed && whole}
 							<span class="text-fg-muted text-meta">{m.definition_rediscussed()}</span>
 						{/if}
-						{#if section.provisional}
+						{#if whole && only?.provisional}
 							<StatusChip modifier="provisional" />
+						{/if}
+						{#if section.partly}
+							<OpenClauses
+								label={m.section_still_open()}
+								refs={section.partly.open}
+								class="text-meta text-fg-secondary w-full"
+							/>
+						{/if}
+						{#if !whole && section.definitions.length > 0}
+							<ul class="border-border flex w-full flex-col gap-1 border-l-2 pl-3">
+								{#each section.definitions as row (row.id)}
+									<li class="flex flex-wrap items-center gap-x-3 gap-y-1">
+										<a
+											href={links.definition(slug, row.id)}
+											class="text-fg inline-flex min-h-11 min-w-0 items-center underline underline-offset-2"
+											>{row.title}</a
+										>
+										<span class="text-fg-muted text-meta" data-tabular
+											>{row.refs.map((ref) => `§${ref}`).join(' · ')}</span
+										>
+										<StatusChip status={row.status} />
+										{#if row.rediscussed}
+											<span class="text-fg-muted text-meta">{m.definition_rediscussed()}</span>
+										{/if}
+										{#if row.provisional}<StatusChip modifier="provisional" />{/if}
+									</li>
+								{/each}
+							</ul>
 						{/if}
 					</li>
 				{/each}

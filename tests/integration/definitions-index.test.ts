@@ -5,7 +5,6 @@ import { setDbForTests, type Db } from '../../src/lib/server/db/index.js';
 import { definition, definitionVersion } from '../../src/lib/server/db/schema/definitions.js';
 import { seedCommunityDefaults } from '../../src/lib/server/services/community-setup.js';
 import { activeStandardView } from '../../src/lib/server/services/completeness.js';
-import { freeze } from '../../src/lib/server/services/decisions.js';
 import {
 	createDefinition,
 	createLocalDefinition,
@@ -18,13 +17,14 @@ import {
 import { addProposal, openDiscussion } from '../../src/lib/server/services/discussions.js';
 import {
 	localDefinitionContext,
-	statusesBySection
+	standardStatuses
 } from '../../src/lib/server/services/provenance.js';
 import { readiness } from '../../src/lib/server/services/readiness.js';
 import { listStandardFeedback } from '../../src/lib/server/services/standard-feedback.js';
 import { getVotingProvider } from '../../src/lib/server/voting/index.js';
 import { getStandard } from '../../src/lib/server/standard/index.js';
 import { createTestDb } from '../support/db.js';
+import { freezeWholeSection } from '../support/freeze.js';
 import { catchRefusal } from '../support/errors.js';
 import { makeCommunity, makeMembership, makeUser } from '../support/factories.js';
 
@@ -175,7 +175,7 @@ describe('the definitions index', () => {
 		);
 
 		const row = listDefinitions(lena, {}, { db }).find((r) => r.id === made.id)!;
-		expect(row.status).toBe(statusesBySection(lena, { db }).get(section.key)!.status);
+		expect(row.status).toBe(standardStatuses(lena, { db }).sections.get(section.key)!.status);
 		expect(row.status).toBe('in_discussion');
 	});
 
@@ -244,7 +244,7 @@ describe('a local definition is discussed and frozen', () => {
 		);
 		const proposal = addProposal(marco, { discussionId: thread.id, body: 'Dinner at 7.' }, { db });
 
-		freeze(
+		freezeWholeSection(
 			ana,
 			{
 				discussionId: thread.id,

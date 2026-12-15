@@ -11,7 +11,6 @@ import {
 	artifactProgress,
 	incompleteMandatoryArtifacts
 } from '../../src/lib/server/services/completeness.js';
-import { freeze } from '../../src/lib/server/services/decisions.js';
 import { createDefinition } from '../../src/lib/server/services/definitions.js';
 import { addProposal, openDiscussion } from '../../src/lib/server/services/discussions.js';
 import {
@@ -20,6 +19,7 @@ import {
 	withdrawArtifact
 } from '../../src/lib/server/services/publishing.js';
 import { createTestDb } from '../support/db.js';
+import { freezeWholeSection } from '../support/freeze.js';
 import { catchRefusal } from '../support/errors.js';
 import { makeCommunity, makeMembership, makeUser } from '../support/factories.js';
 
@@ -81,7 +81,7 @@ function adoptSection(sectionKey: string, on: Ctx = ctx) {
 		{ db }
 	);
 	addProposal(on, { discussionId: thread.id, body: 'Our answer.' }, { db });
-	freeze(
+	freezeWholeSection(
 		on,
 		{
 			discussionId: thread.id,
@@ -89,7 +89,7 @@ function adoptSection(sectionKey: string, on: Ctx = ctx) {
 			title: 'Decided',
 			type: 'strategic',
 			mechanism: 'consent'
-		} as Parameters<typeof freeze>[1],
+		} as Parameters<typeof freezeWholeSection>[1],
 		{ db }
 	);
 	return db.select().from(definition).where(eq(definition.sectionKey, sectionKey)).all().at(-1)!;
@@ -163,8 +163,7 @@ describe('the artifact page', () => {
 		);
 		const forMember = artifactDetail(memberCtx, CHARTER, { db });
 		expect(forMember.sections.find((s) => s.key === PRIMARY)).toMatchObject({
-			restricted: true,
-			definitionId: null
+			definitions: [{ restricted: true, definitionId: null }]
 		});
 	});
 
@@ -264,8 +263,10 @@ describe('the adopted text', () => {
 		adoptSection(PRIMARY);
 		const { text } = artifactDetail(memberCtx, CHARTER, { db });
 
-		expect(text.map((section) => [section.key, section.body])).toEqual([[PRIMARY, 'Our answer.']]);
-		expect(text[0]!.adopted?.decisionRef).toMatch(/^DEC-/);
+		expect(text.map((section) => [section.key, section.answers.map((a) => a.body)])).toEqual([
+			[PRIMARY, ['Our answer.']]
+		]);
+		expect(text[0]!.answers[0]!.adopted.decisionRef).toMatch(/^DEC-/);
 	});
 
 	it('shows nothing for a section not yet decided', () => {

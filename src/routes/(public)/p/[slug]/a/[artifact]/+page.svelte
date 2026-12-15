@@ -23,20 +23,29 @@
 	{#each data.artifact.sections as section (section.key)}
 		<section class="mt-8" aria-labelledby={section.key}>
 			<h2 id={section.key} class="text-section font-medium">{section.title}</h2>
-			{#if section.blocks}
-				<Markdown blocks={section.blocks!} class="text-fg-secondary mt-2" />
+			{#each section.answers as answer (answer.definitionId)}
+				{#if answer.name}<h3 class="text-fg mt-4 font-medium">{answer.name}</h3>{/if}
+				<Markdown blocks={answer.blocks} class="text-fg-secondary mt-2" />
 				<p class="text-fg-muted text-meta mt-2">
-					{#if section.adopted?.decisionRef}
-						Adopted by {section.adopted.decisionRef} on {day(section.adopted.adoptedAt)}
-					{:else if section.adopted}
-						Adopted {day(section.adopted.adoptedAt)}
+					{#if answer.refs.length > 0}
+						{m.public_answers({ refs: answer.refs.map((ref) => `§${ref}`).join(', ') })} ·
 					{/if}
-					{#if section.provisional}
+					{#if answer.adopted.decisionRef}
+						Adopted by {answer.adopted.decisionRef} on {day(answer.adopted.adoptedAt)}
+					{:else}
+						Adopted {day(answer.adopted.adoptedAt)}
+					{/if}
+					{#if answer.provisional}
 						· adopted before this community had agreed how it decides
 					{/if}
 				</p>
 			{:else}
 				<p class="text-fg-muted mt-2">{m.public_not_decided()}</p>
+			{/each}
+			{#if section.open.length > 0}
+				<p class="text-fg-muted text-meta mt-3">
+					{m.public_open_clauses({ refs: section.open.map((ref) => `§${ref}`).join(', ') })}
+				</p>
 			{/if}
 		</section>
 	{/each}

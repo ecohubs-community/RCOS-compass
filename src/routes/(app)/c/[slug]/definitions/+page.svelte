@@ -164,6 +164,11 @@
 						href={links.definition(slug, row.id)}
 						class="text-fg font-medium underline underline-offset-2">{row.title}</a
 					>
+					{#if row.section}
+						<p class="text-fg-muted text-meta">
+							{m.definition_in_section({ section: row.section })}
+						</p>
+					{/if}
 					<p class="mt-1 flex flex-wrap items-center gap-2">
 						<StatusChip status={row.status} />
 						{#if row.provisional}<StatusChip modifier="provisional" />{/if}
@@ -177,7 +182,7 @@
 					</p>
 					<p class="text-fg-muted text-meta mt-1">
 						{#if row.artifact}{row.artifact.title}{/if}{#if row.refs.length > 0}
-							· §{row.refs[0]}{/if}
+							· {row.refs.map((ref) => `§${ref}`).join(', ')}{/if}
 						· {row.version === null ? m.defs_not_adopted() : `v${row.version}`}
 					</p>
 					<p class="text-fg-muted text-meta mt-0.5" data-tabular>
@@ -208,8 +213,13 @@
 								class="text-fg font-medium underline underline-offset-2">{row.title}</a
 							>
 							{#if row.refs.length > 0}
-								<span class="text-fg-muted text-meta font-mono whitespace-nowrap"
-									>§{row.refs[0]}</span
+								<span class="text-fg-muted text-meta font-mono"
+									>{row.refs.map((ref) => `§${ref}`).join(' ')}</span
+								>
+							{/if}
+							{#if row.section}
+								<span class="text-fg-muted text-meta block"
+									>{m.definition_in_section({ section: row.section })}</span
 								>
 							{/if}
 							{#if row.attention}<span class="text-attention-fg text-meta block font-medium"

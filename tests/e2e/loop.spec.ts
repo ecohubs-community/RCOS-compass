@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { seed, signIn, visit } from './support.js';
+import { seed, signIn, tickEveryClause, visit } from './support.js';
 
 /**
  * The loop that is the product. `docs/06-testing-strategy.md` §7.
@@ -102,6 +102,7 @@ test.describe('the core loop, on a fresh community', () => {
 		await form.getByLabel('Number present', { exact: true }).fill('9');
 		await form.getByLabel('In favour', { exact: true }).fill('9');
 		await form.getByLabel(/^Rationale/).fill('Agreed at the Tuesday meeting.');
+		await tickEveryClause(form);
 		await form.getByRole('button', { name: 'Record decision' }).click();
 
 		// --- what the freeze produced -------------------------------------------
@@ -184,6 +185,7 @@ test.describe('the core loop, on a fresh community', () => {
 		await expect(form.getByLabel('In favour', { exact: true })).toHaveValue('1');
 		await expect(form.locator('dl')).toContainText('consent');
 
+		await tickEveryClause(form);
 		await form.getByRole('button', { name: 'Record decision' }).click();
 
 		await expect(page).toHaveURL(new RegExp(`/c/${slug}/d/DEC-`));

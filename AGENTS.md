@@ -231,8 +231,12 @@ Noncommercial. Consume the generated data, not the source.
   `community_standard`, and the per-standard loop ship in the MVP.
 - **Definition status is derived**, never stored (`03` §5). Storing it guarantees
   the contradictory states already visible in the mockups.
-- **One owning definition per clause**, unique-constrained. Cross-references
-  contribute nothing to readiness.
+- **A section can hold several definitions**, and each answers only the clauses a
+  steward ticked at its freeze — never "the section". Read what is answered from
+  `section-definitions.ts` (`sectionAnswers`, `coverageByDefinition`), and never
+  fetch "the definition of a section". A clause counts once however many answer
+  it. Each clause has one owning *section*; cross-references contribute nothing
+  to readiness.
 - Confirmed evidence goes **stale** when its document is replaced — it is never
   silently re-pointed.
 - The git mirror runs *after* a freeze commits, as a job. It must never block or

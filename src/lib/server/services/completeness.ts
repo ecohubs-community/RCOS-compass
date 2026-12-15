@@ -1,9 +1,11 @@
-import { and, eq, isNotNull } from 'drizzle-orm';
+import { and, desc, eq, isNotNull } from 'drizzle-orm';
 import type { Ctx } from '../auth/guard.js';
 import { getDb, type Db } from '../db/index.js';
-import { definition } from '../db/schema/definitions.js';
 import { communityStandard } from '../db/schema/tenancy.js';
 import { getStandard, type StandardView } from '../standard/index.js';
+import { definition } from '../db/schema/definitions.js';
+import { discussion, type Discussion } from '../db/schema/discussions.js';
+import { openWork, sectionAnswers, type ClauseAnswers } from './section-definitions.js';
 
 /**
  * Which artifacts a community has finished. docs/03-data-model.md §3b.
@@ -25,10 +27,10 @@ export type ArtifactProgress = {
 	artifactKey: string;
 	/** Required authored sections — the denominator. Optional sections are not in it. */
 	authored: number;
-	/** Of those, the ones with an adopted version. */
+	/** Of those, the ones whose every required clause is answered. */
 	answered: number;
 	complete: boolean;
-	/** The required authored sections still without an adopted version. */
+	/** The required authored sections not answered yet, partly answered ones included. */
 	missing: string[];
 };
 
@@ -80,21 +82,58 @@ export function sectionOf(
 	return (view.clause(thread.clauseKey) ?? view.clauseByRef(thread.clauseKey))?.owner ?? null;
 }
 
-/** Section keys this community has an adopted definition for. */
+/**
+ * Section keys this community has answered: every countable clause the section
+ * owns is answered by an adopted definition. `sectionAnswers` holds the rule and
+ * what is still open.
+ */
 export function answeredSections(db: Db, communityStandardId: string): Set<string> {
-	return new Set(
+	const row = db
+		.select()
+		.from(communityStandard)
+		.where(eq(communityStandard.id, communityStandardId))
+		.get();
+	if (!row) return new Set();
+	return answeredIn(sectionAnswers(db, { row, view: getStandard(row.standardId, row.version) }));
+}
+
+/** The same set, for a caller that already holds what each section has. */
+export const answeredIn = (answers: ReadonlyMap<string, ClauseAnswers>): Set<string> =>
+	new Set([...answers].filter(([, entry]) => entry.answered).map(([key]) => key));
+
+/**
+ * The open discussions about what each section still has to decide, the latest
+ * activity first. Through `sectionOf`, the rule the freeze uses: keyed by clause, a
+ * thread on a clause two sections reference (Voluntary and Forced Exit both name
+ * 3.6.1) would be offered as either's, and one for a section owning no clause
+ * could never be found. The Path and the artifact page both offer these.
+ */
+export function openWorkBySection(
+	db: Db,
+	communityId: string,
+	view: StandardView,
+	answers: ReadonlyMap<string, ClauseAnswers>
+): Map<string, Discussion[]> {
+	// A thread opened on a definition names that and no section.
+	const sectionOfDefinition = new Map(
 		db
-			.select({ sectionKey: definition.sectionKey })
+			.select({ id: definition.id, sectionKey: definition.sectionKey })
 			.from(definition)
-			.where(
-				and(
-					eq(definition.communityStandardId, communityStandardId),
-					eq(definition.scope, 'standard'),
-					isNotNull(definition.adoptedVersionId)
-				)
-			)
+			.where(and(eq(definition.communityId, communityId), isNotNull(definition.sectionKey)))
 			.all()
-			.map((row) => row.sectionKey!)
+			.map((row) => [row.id, row.sectionKey])
+	);
+	return openWork(
+		db
+			.select()
+			.from(discussion)
+			.where(and(eq(discussion.communityId, communityId), eq(discussion.status, 'open')))
+			.orderBy(desc(discussion.lastActivityAt))
+			.all(),
+		(thread) =>
+			(thread.definitionId && sectionOfDefinition.get(thread.definitionId)) ||
+			sectionOf(view, thread),
+		answers
 	);
 }
 
