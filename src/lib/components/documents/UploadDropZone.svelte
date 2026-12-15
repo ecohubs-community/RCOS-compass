@@ -47,6 +47,38 @@
 	const shown = $derived(results.length > 0 ? results : (serverResults ?? []));
 	const complaint = $derived(problem ?? serverError);
 
+	/**
+	 * Three different failures, kept apart because each has a different remedy: no
+	 * answer at all, an answer from something in front of Compass (a proxy or
+	 * firewall sends its own HTML page, never an action result), and Compass's own.
+	 */
+	async function sendOne(filename: string, body: FormData): Promise<Result[]> {
+		const refused = (error: string): Result[] => [{ filename, ok: false, error }];
+
+		let response: Response;
+		let text: string;
+		try {
+			response = await fetch('?/upload', {
+				method: 'POST',
+				body,
+				headers: { 'x-sveltekit-action': 'true' }
+			});
+			text = await response.text();
+		} catch {
+			return refused(m.library_upload_no_answer());
+		}
+
+		let outcome: ReturnType<typeof deserialize>;
+		try {
+			outcome = deserialize(text);
+		} catch {
+			return refused(m.library_upload_blocked({ status: response.status }));
+		}
+		return outcome.type === 'success' && Array.isArray(outcome.data?.results)
+			? (outcome.data.results as Result[])
+			: refused(m.library_upload_failed());
+	}
+
 	async function send(event: SubmitEvent) {
 		const files = [...(input?.files ?? [])];
 		event.preventDefault();
@@ -59,24 +91,7 @@
 			progress = { current: index + 1, total: files.length };
 			const body = new FormData();
 			body.append('file', file);
-			try {
-				const response = await fetch('?/upload', {
-					method: 'POST',
-					body,
-					headers: { 'x-sveltekit-action': 'true' }
-				});
-				const outcome = deserialize(await response.text());
-				if (outcome.type === 'success' && Array.isArray(outcome.data?.results)) {
-					results = [...results, ...(outcome.data.results as Result[])];
-				} else {
-					results = [...results, { filename: file.name, ok: false, error: 'That did not work.' }];
-				}
-			} catch {
-				results = [
-					...results,
-					{ filename: file.name, ok: false, error: 'The upload did not reach Compass.' }
-				];
-			}
+			results = [...results, ...(await sendOne(file.name, body))];
 		}
 		progress = null;
 		if (input) input.value = '';

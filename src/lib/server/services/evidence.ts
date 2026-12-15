@@ -73,6 +73,7 @@ export function getEvidence(ctx: Ctx, evidenceId: string, options: { db?: Db } =
  * can see.
  */
 export function resolveClause(db: Db, ctx: Ctx, typed: string) {
+	if (typed.trim() === '') error(400, 'Choose a clause first.');
 	const standard = activeStandardView(db, ctx);
 	if (!standard) error(409, 'This community has not adopted a standard yet.');
 
