@@ -260,6 +260,17 @@ describe('mapping several passages as one claim', () => {
 		expect(db.select().from(evidencePart).all()).toHaveLength(0);
 	});
 
+	it('a blank clause asks for one, rather than naming a clause that is not there', () => {
+		const { foot } = splitParagraph();
+		for (const clause of ['', '   ']) {
+			const refusal = catchRefusal(() =>
+				mapPassages(ana, { clause, parts: [{ passageId: foot.id }] }, { db })
+			);
+			expect(refusal?.status).toBe(400);
+			expect(refusal?.message).toBe('Choose a clause first.');
+		}
+	});
+
 	it('changing the clause carries every part across', () => {
 		const { foot, top } = splitParagraph();
 		const claim = mapPassages(

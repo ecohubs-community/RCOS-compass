@@ -68,6 +68,47 @@ test.describe('the document library', () => {
 		await expect(page.getByRole('link', { name: /^minutes-/ })).toHaveCount(0);
 	});
 
+	/**
+	 * A firewall or proxy in front of Compass answers with its own HTML page, which
+	 * is not the action's JSON. That once read "did not reach Compass", the same
+	 * words as a dead connection, and sent the search for the cause the wrong way.
+	 */
+	test('an upload stopped in front of Compass says so, with the status to look up', async ({
+		page
+	}) => {
+		const { slug, email, password } = await seed(page);
+		await signIn(page, email, password);
+		await visit(page, `/c/${slug}/documents`);
+		await page.route(/\?\/upload$/, (route) =>
+			route.fulfill({ status: 403, contentType: 'text/html', body: '<h1>403 Forbidden</h1>' })
+		);
+
+		await upload(page, [DOCUMENTS.bylawsPdf]);
+
+		await expect(
+			page.getByText(
+				`${DOCUMENTS.bylawsPdf} was not uploaded: The server stopped it before Compass could read it (error 403). Tell whoever runs this site.`,
+				{ exact: true }
+			)
+		).toBeVisible();
+	});
+
+	test('an upload that gets no answer says to check the connection', async ({ page }) => {
+		const { slug, email, password } = await seed(page);
+		await signIn(page, email, password);
+		await visit(page, `/c/${slug}/documents`);
+		await page.route(/\?\/upload$/, (route) => route.abort('connectionrefused'));
+
+		await upload(page, [DOCUMENTS.bylawsPdf]);
+
+		await expect(
+			page.getByText(
+				`${DOCUMENTS.bylawsPdf} was not uploaded: Compass did not answer. Check your connection and try again.`,
+				{ exact: true }
+			)
+		).toBeVisible();
+	});
+
 	test('the notice names the community, word for word, before a file is chosen', async ({
 		page
 	}) => {

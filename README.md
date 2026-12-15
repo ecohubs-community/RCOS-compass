@@ -139,6 +139,14 @@ answers 404 until both are done. Safe to run again after adding an address.
 of several processes, or one that is stopped when idle, breaks background work;
 and that `/healthz` answers once it is up. Migrations run on every start.
 
+**Plesk's web application firewall.** With the Comodo rule set, rule `243420` (a
+2015 Eclipse Jetty fix) turns every 400 an application sends into a bare 403. In
+Compass a 400 is an ordinary "this field needs fixing", so members get an empty
+error page in place of the message — a mistyped password included. Each one also
+counts towards Fail2Ban's `plesk-modsecurity` jail, which then bans the member's
+address. Switch off that one rule for this domain (*Web Application Firewall* →
+*Switch off security rules*) and leave the rest of the firewall on.
+
 **The data directory is the instance.** It holds the database and the uploaded
 documents, and backing up one without the other is a broken restore.
 `pnpm snapshot` / `pnpm restore` take and restore both together, pointed at the
