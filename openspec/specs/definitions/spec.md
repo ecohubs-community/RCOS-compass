@@ -6,13 +6,13 @@ Covers the text a community writes: what a definition may answer and what a loca
 ### Requirement: A definition answers one section, or nothing at all
 
 A definition MUST carry a scope of `standard` or `local`. A `standard` definition
-MUST name exactly one section of an adopted standard, and a community MUST NOT
-hold two of them for the same section. A `local` definition MUST NOT name a
-section.
+MUST name exactly one section of an adopted standard, and answers the clauses of
+that section a steward confirmed for it. A section MAY hold several. A `local`
+definition MUST NOT name a section.
 
 #### Scenario: A second definition for the same section
-- **WHEN** a definition is created for a section that already has one
-- **THEN** it is refused, and the existing definition is offered instead
+- **WHEN** a definition is created for a section that already has one, with a name of its own
+- **THEN** it is stored beside the first, which is unchanged
 
 #### Scenario: A community writes many local definitions
 - **WHEN** several local definitions are created in one community
@@ -215,7 +215,9 @@ consent round on it is open, and whether its review date has passed — as one o
 `needs_review`. The definition page, the definitions index and the Standard
 browser MUST show the same status for the same definition. An adopted definition
 with an open discussion MUST remain `adopted`, marked as under discussion.
-Provisional MUST remain a separate flag.
+Provisional MUST remain a separate flag. A section with an adopted definition and
+a countable clause nobody answers MUST NOT be shown as adopted; it MUST say how
+many of its required clauses are answered.
 
 #### Scenario: A draft with no discussion
 - **WHEN** a definition has a draft and no adopted version and no open discussion
@@ -229,9 +231,17 @@ Provisional MUST remain a separate flag.
 - **WHEN** an adopted definition has an open discussion proposing a change
 - **THEN** its status is adopted, marked as under discussion, not drafting
 
+#### Scenario: A discussion about a clause it does not answer
+- **WHEN** a discussion is open on §2.2.4 and an adopted definition answers only §2.2.3
+- **THEN** that definition is not marked as under discussion
+
 #### Scenario: Review date passed
 - **WHEN** an adopted definition's review date is in the past
 - **THEN** its status is needs review
+
+#### Scenario: A partly answered section
+- **WHEN** a section's only adopted definition answers one of its three required clauses
+- **THEN** the definition is shown as adopted, and the section as "1 of 3 required clauses answered"
 
 #### Scenario: The same everywhere
 - **WHEN** one definition is shown on its page, in the index and in the Standard browser
@@ -242,11 +252,13 @@ Provisional MUST remain a separate flag.
 The definition page SHALL show, beside the text: the discussions about it with
 their message counts, the open proposal if any, the decision behind the adopted
 version (reference, mechanism, tally, date decided, review date, and whether
-provisional), its earlier versions, related definitions, and confirmed evidence
-for the clauses it answers. Discussions about it MUST include those opened on
-the definition and those that answer its section — named directly, or through a
-clause the section owns — by the same rule the Path and the freeze use. Nothing
-from another community MUST appear.
+provisional), its earlier versions, related definitions, confirmed evidence for
+the clauses of its section, the clauses it answers, and the other definitions of
+the same section. Discussions about it MUST include those linked to it, and those
+about its section that are linked to no definition, except one about a countable
+clause this adopted definition does not answer. A discussion linked to another
+definition MUST NOT be listed. Proposing a change to an adopted definition MUST
+lead to a discussion linked to it. Nothing from another community MUST appear.
 
 #### Scenario: The decision is shown
 - **WHEN** a member opens an adopted definition
@@ -260,6 +272,11 @@ from another community MUST appear.
 #### Scenario: A thread started from the Path is found
 - **WHEN** a discussion was started from the Path item for a section that owns no clause, and frozen
 - **THEN** that discussion is listed on the definition it created
+
+#### Scenario: Two definitions of one section
+- **WHEN** two discussions each adopted a definition in the same section
+- **THEN** each definition's page lists its own discussion and not the other's
+- **AND** each page names the other definition and the clauses it answers
 
 #### Scenario: A thread on a clause this section only references
 - **WHEN** a discussion answers another section that cites one of this definition's clauses
@@ -294,14 +311,18 @@ adopted it. The currently authoritative version MUST be marked.
 ### Requirement: Related definitions come from the standard's own references
 
 The definition page SHALL list related definitions derived from the clauses the
-standard marks as referencing or depended on by the clauses this definition
-answers, resolved to the definitions answering them in this community. A related
-section with no definition yet MUST be shown as not written yet, linking to its
-clause.
+standard marks as referencing or depended on by the clauses of this definition's
+section, resolved to every definition of those sections in this community that the
+reader may see. A related section with no definition yet MUST be shown as not
+written yet, linking to its clause.
 
 #### Scenario: A referenced clause is answered
-- **WHEN** a clause this definition answers is referenced by a clause another definition answers
-- **THEN** that other definition is listed as related
+- **WHEN** a clause this definition's section owns is referenced by a section with a definition
+- **THEN** that definition is listed as related
+
+#### Scenario: A related section with two definitions
+- **WHEN** a related section has two definitions
+- **THEN** both are listed, each by its name
 
 #### Scenario: A related section is not answered
 - **WHEN** a related clause's section has no definition yet
@@ -310,15 +331,20 @@ clause.
 ### Requirement: Definitions have an index of their own
 
 The system SHALL provide a definitions index listing every definition in the
-community — answering the standard and local — with its artifact, section
-reference, current version, derived status, provisional flag and when it last
-changed and by whom. It MUST offer filters by status, by artifact, *needs my
-attention* and *provisional*, and MUST have its own navigation entry distinct
-from the Standard browser. Below 768px each row MUST become a card.
+community — answering the standard and local — with its name, its artifact, the
+references of the clauses it answers, current version, derived status, provisional
+flag and when it last changed and by whom. One that has never been adopted MUST
+show its section's references. The index MUST offer filters by status, by
+artifact, *needs my attention* and *provisional*, and MUST have its own navigation
+entry distinct from the Standard browser. Below 768px each row MUST become a card.
 
 #### Scenario: Filtering by provisional
 - **WHEN** a member filters to provisional
 - **THEN** only provisional definitions are listed
+
+#### Scenario: Two definitions of one section
+- **WHEN** a section has two adopted definitions
+- **THEN** both are listed, each with its own name, version and references
 
 #### Scenario: Needs my attention
 - **WHEN** a member is eligible in an open round on a definition and has not answered
@@ -400,4 +426,37 @@ an empty column.
 #### Scenario: Kept internal
 - **WHEN** the local definition is member-visible only
 - **THEN** its page says it is kept out of the public index
+
+### Requirement: Definitions of one section are told apart by name
+
+The first definition of a section SHALL be shown by the section's title. Every
+further one MUST have a name of its own, different from the section's title and
+from every other name in that section, ignoring case. Wherever a definition is
+named, its own name MUST be used when it has one.
+
+#### Scenario: A named definition
+- **WHEN** a section's second definition is named "Commercial use"
+- **THEN** its page, the index, search and the artifact page call it "Commercial use"
+
+#### Scenario: A name already used in the section
+- **WHEN** a definition is created with the name "commercial use" in that section
+- **THEN** it is refused
+
+#### Scenario: The same name in another section
+- **WHEN** a definition in a different section is named "Commercial use"
+- **THEN** it is stored
+
+### Requirement: The name of a restricted definition is restricted with its text
+
+A definition's own name MUST NOT be shown to a reader who may not read the
+definition. Where such a definition is listed as existing, it MUST be shown by its
+section's title.
+
+#### Scenario: A member reads the layer checks
+- **WHEN** an adopted Layer 0 definition with its own name is restricted, and a member opens the Standard page
+- **THEN** the accessibility check lists it by its section's title and not by its name
+
+#### Scenario: A member reads the artifact page
+- **WHEN** one of a section's two definitions is restricted and a member opens the artifact
+- **THEN** the section shows one definition by name, and a restricted one with no name and no link
 

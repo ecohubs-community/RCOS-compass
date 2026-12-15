@@ -9,7 +9,8 @@ import {
 	clauseCoverage,
 	definition,
 	definitionDraft,
-	definitionVersion
+	definitionVersion,
+	type Definition
 } from '../db/schema/definitions.js';
 import {
 	changeLog,
@@ -18,7 +19,7 @@ import {
 	decisionClause,
 	type Decision
 } from '../db/schema/decisions.js';
-import { discussion, post } from '../db/schema/discussions.js';
+import { discussion, post, type Discussion } from '../db/schema/discussions.js';
 import { membership } from '../db/schema/tenancy.js';
 import { isCurrentShape } from '../../shared/linter.js';
 import { countUnresolved } from './objections.js';
@@ -29,6 +30,16 @@ import {
 	isArtifactComplete,
 	sectionOf
 } from './completeness.js';
+import {
+	answerableClauses,
+	coverageByDefinition,
+	definitionName,
+	groupBySection,
+	nameInSection,
+	refsAnswered,
+	sectionAnswers
+} from './section-definitions.js';
+import type { Normativity } from '../standard/index.js';
 import { enqueue } from '../jobs/queue.js';
 import { activeMemberships, notify } from './notifications.js';
 import { getSearchIndex } from '../search/index.js';
@@ -74,7 +85,24 @@ export type FreezeInput = {
 	rationale?: string | null;
 	reviewDueAt?: number | null;
 	attendees?: Attendee[];
+	/**
+	 * The clause keys the steward confirmed this text answers. Required where the
+	 * section owns a clause that has to be answered; never filled in for them,
+	 * because a community would then be recorded as having answered something
+	 * nobody looked at (`openspec/changes/definitions-answer-clauses` D3).
+	 */
+	answers?: string[];
+	/** Add a definition or overwrite one; asked only where there is one already (D4). */
+	target?: FreezeChoice;
+	/**
+	 * `FreezeOptions.basis` as the form was given it. The form always sends it;
+	 * absent, nothing is compared.
+	 */
+	basis?: string;
 };
+
+export type FreezeChoice =
+	{ kind: 'new'; title: string } | { kind: 'version'; definitionId: string };
 
 /**
  * The decision type a freeze form starts on, from the layer of what it adopts.
@@ -276,7 +304,7 @@ export function freeze(ctx: Ctx, input: FreezeInput, options: { db?: Db } = {}):
 	refuseForeignAttendees(db, ctx, input.attendees ?? []);
 
 	return db.transaction((tx) => {
-		const target = resolveDefinition(tx as unknown as Db, ctx, thread, standard, now);
+		const target = resolveDefinition(tx as unknown as Db, ctx, thread, standard, input, now);
 
 		const { seq, ref } = allocateRef(tx as unknown as Db, ctx, now);
 
@@ -440,9 +468,10 @@ export function freeze(ctx: Ctx, input: FreezeInput, options: { db?: Db } = {}):
 		reached(tx as unknown as Db, ctx.community.id, 'definition.first', now);
 		if (adopted >= 5) reached(tx as unknown as Db, ctx.community.id, 'definition.fifth', now);
 
-		// Coverage is the clause → definition edge readiness counts. Rebuilt on
-		// adopt, and unique per clause, so an auditor asking "where did you define
-		// this?" gets exactly one answer.
+		// Coverage is the clause → definition edge readiness counts. This
+		// definition's rows are replaced by what was confirmed just now; what any
+		// other definition answers is not touched.
+		tx.delete(clauseCoverage).where(eq(clauseCoverage.definitionId, target.definitionRow.id)).run();
 		for (const clause of target.clauses) {
 			tx.insert(clauseCoverage)
 				.values({
@@ -450,10 +479,6 @@ export function freeze(ctx: Ctx, input: FreezeInput, options: { db?: Db } = {}):
 					communityStandardId: standard.row.id,
 					clauseKey: clause.key,
 					definitionId: target.definitionRow.id
-				})
-				.onConflictDoUpdate({
-					target: [clauseCoverage.communityStandardId, clauseCoverage.clauseKey],
-					set: { definitionId: target.definitionRow.id }
 				})
 				.run();
 		}
@@ -469,10 +494,17 @@ export function freeze(ctx: Ctx, input: FreezeInput, options: { db?: Db } = {}):
 		 * `frozenDecisionId` is the most recent decision this thread produced, not
 		 * its last word: the same argument can produce v5 and a second decision
 		 * months later, and that decision supersedes this one through
-		 * `definition.adoptedVersionId` above.
+		 * `definition.adoptedVersionId` above — which is why the thread is linked
+		 * to the definition here: its next freeze is that definition's next
+		 * version, and nobody has to be asked.
 		 */
 		tx.update(discussion)
-			.set({ status: 'frozen', frozenDecisionId: decisionId, lastActivityAt: new Date(now) })
+			.set({
+				status: 'frozen',
+				frozenDecisionId: decisionId,
+				definitionId: target.definitionRow.id,
+				lastActivityAt: new Date(now)
+			})
 			.where(eq(discussion.id, thread.id))
 			.run();
 
@@ -533,37 +565,55 @@ export function freeze(ctx: Ctx, input: FreezeInput, options: { db?: Db } = {}):
 	});
 }
 
+type ActiveStandard = NonNullable<ReturnType<typeof activeStandardView>>;
+
 type FreezeTarget = {
-	definitionRow: typeof definition.$inferSelect;
+	definitionRow: Definition;
 	layer: number | null;
 	clauses: { key: string; ref: string }[];
 };
 
-/**
- * What this freeze adopts.
- *
- * A thread opened on a definition adopts that definition. Otherwise it adopts
- * the definition of the section it answers — the one it names, or the owner of
- * its clause — creating it if this is the first time anyone answered that
- * section, which is the whole "see the gap → decide it" loop. A section that
- * owns no countable clause adopts with no clauses: it completes its artifact
- * and moves no readiness number.
- */
-function resolveDefinition(
-	tx: Db,
-	ctx: Ctx,
-	thread: typeof discussion.$inferSelect,
-	standard: NonNullable<ReturnType<typeof activeStandardView>>,
-	now: number
-): FreezeTarget {
-	if (thread.definitionId) {
-		const found = tx.select().from(definition).where(eq(definition.id, thread.definitionId)).get();
-		if (!found) error(404, 'Not found');
+type FreezeSubject = {
+	/** Null for a local definition, which answers no clause. */
+	sectionKey: string | null;
+	layer: number | null;
+	/** What the freeze adopts when nothing has to be asked; null means a new one. */
+	settled: Definition | null;
+	/** Every definition of the section, when the steward has to choose. */
+	existing: Definition[];
+	ask: boolean;
+};
 
+/**
+ * What a freeze of this thread is about, and whether the steward has to say more.
+ *
+ * A linked thread adopts the next version of its definition. Otherwise it is about
+ * the section it names, or the owner of its clause: the first definition of that
+ * section, the one draft nobody has adopted yet — or, once something there is
+ * adopted, whichever the steward chooses. Read by the form and by the freeze, so
+ * what is asked and what is accepted cannot differ.
+ */
+function freezeSubject(
+	db: Db,
+	ctx: Ctx,
+	thread: Discussion,
+	standard: ActiveStandard
+): FreezeSubject {
+	if (thread.definitionId) {
+		const found = db
+			.select()
+			.from(definition)
+			.where(
+				and(eq(definition.id, thread.definitionId), eq(definition.communityId, ctx.community.id))
+			)
+			.get();
+		if (!found) error(404, 'Not found');
 		return {
-			definitionRow: found,
-			layer: found.layer,
-			clauses: found.sectionKey ? clausesOwnedBy(standard.view, found.sectionKey) : []
+			sectionKey: found.sectionKey,
+			layer: found.layer ?? layerOf(standard, found.sectionKey),
+			settled: found,
+			existing: [],
+			ask: false
 		};
 	}
 
@@ -583,28 +633,102 @@ function resolveDefinition(
 	if (!sectionKey) {
 		error(409, 'That clause is not answered by a section, so there is nothing to define.');
 	}
-	const section = standard.view.section(sectionKey);
-	if (!section) error(409, 'That section is not part of the standard this community adopted.');
-	const layer = clause?.layer ?? standard.view.artifact(section.artifact)?.layer ?? null;
+	if (!standard.view.section(sectionKey)) {
+		error(409, 'That section is not part of the standard this community adopted.');
+	}
 
-	const existing = tx
+	const existing = definitionsIn(db, ctx, standard, sectionKey);
+	const ask = existing.length > 1 || existing.some((row) => row.adoptedVersionId !== null);
+	return {
+		sectionKey,
+		layer: clause?.layer ?? layerOf(standard, sectionKey),
+		settled: ask ? null : (existing[0] ?? null),
+		existing: ask ? existing : [],
+		ask
+	};
+}
+
+function definitionsIn(
+	db: Db,
+	ctx: Ctx,
+	standard: ActiveStandard,
+	sectionKey: string
+): Definition[] {
+	return db
 		.select()
 		.from(definition)
 		.where(
 			and(
+				eq(definition.communityId, ctx.community.id),
 				eq(definition.communityStandardId, standard.row.id),
 				eq(definition.sectionKey, sectionKey)
 			)
 		)
-		.get();
+		.all();
+}
 
-	if (existing) {
-		return {
-			definitionRow: existing,
-			layer: existing.layer ?? layer,
-			clauses: clausesOwnedBy(standard.view, sectionKey)
-		};
+function layerOf(standard: ActiveStandard, sectionKey: string | null): number | null {
+	const section = sectionKey ? standard.view.section(sectionKey) : undefined;
+	return section ? (standard.view.artifact(section.artifact)?.layer ?? null) : null;
+}
+
+/** The adopted version of everything this freeze could continue or sit beside. */
+const basisOf = ({ settled, existing }: FreezeSubject): string =>
+	(settled ? [settled] : existing)
+		.filter((row) => row.adoptedVersionId !== null)
+		.map((row) => row.adoptedVersionId)
+		.sort()
+		.join(' ');
+
+/** The definition this freeze adopts, created if it is a new one, and what it answers. */
+function resolveDefinition(
+	tx: Db,
+	ctx: Ctx,
+	thread: Discussion,
+	standard: ActiveStandard,
+	input: FreezeInput,
+	now: number
+): FreezeTarget {
+	const subject = freezeSubject(tx, ctx, thread, standard);
+	const clauses = confirmedClauses(standard, subject.sectionKey, input.answers);
+
+	if (subject.ask && !input.target) {
+		error(
+			400,
+			'This section already has a definition. Choose whether to add another one or to overwrite it.'
+		);
 	}
+
+	// What the form said this text replaces, and the ticks it started from, were
+	// true of these versions. Where one has moved since, recording it would replace
+	// a decision nobody looked at, and drop the clauses it answered (D4).
+	if (subject.sectionKey && input.basis !== undefined && input.basis !== basisOf(subject)) {
+		error(
+			400,
+			'What is adopted here changed while this form was open. Check what this text replaces and what is ticked, then record it again.'
+		);
+	}
+
+	let found = subject.settled;
+	if (subject.ask && input.target?.kind === 'version') {
+		const chosen = input.target.definitionId;
+		found = subject.existing.find((row) => row.id === chosen) ?? null;
+		// Another section's definition, or another community's: the same answer as
+		// for one that does not exist.
+		if (!found) error(404, 'Not found');
+	}
+	if (found) return { definitionRow: found, layer: found.layer ?? subject.layer, clauses };
+
+	const title =
+		subject.ask && input.target?.kind === 'new'
+			? nameInSection(
+					standard.view,
+					subject.sectionKey!,
+					subject.existing,
+					input.target.title,
+					ctx.community.locale
+				)
+			: null;
 
 	const id = newId();
 	tx.insert(definition)
@@ -613,9 +737,9 @@ function resolveDefinition(
 			communityId: ctx.community.id,
 			scope: 'standard',
 			communityStandardId: standard.row.id,
-			sectionKey,
-			title: null,
-			layer,
+			sectionKey: subject.sectionKey,
+			title,
+			layer: subject.layer,
 			purpose: null,
 			attachKind: null,
 			attachRcosArtifactKey: null,
@@ -643,29 +767,139 @@ function resolveDefinition(
 
 	return {
 		definitionRow: tx.select().from(definition).where(eq(definition.id, id)).get()!,
-		layer,
-		clauses: clausesOwnedBy(standard.view, sectionKey)
+		layer: subject.layer,
+		clauses
 	};
 }
 
-/** Every countable clause a section answers. */
-function clausesOwnedBy(
-	view: NonNullable<ReturnType<typeof activeStandardView>>['view'],
-	sectionKey: string
+/**
+ * The clauses the steward confirmed, held to the ones this section can answer.
+ *
+ * Nothing is filled in: a freeze that confirms none is refused where the section
+ * has to answer something. A text that answers none of them is a rule of the
+ * community's own, which has its own path.
+ */
+function confirmedClauses(
+	standard: ActiveStandard,
+	sectionKey: string | null,
+	answers: string[] | undefined
 ): { key: string; ref: string }[] {
-	return view
-		.countableClauses()
-		.filter((clause) => clause.owner === sectionKey)
+	const offered = sectionKey ? answerableClauses(standard.view, sectionKey) : [];
+	const ticked = new Set(answers ?? []);
+	if ([...ticked].some((key) => !offered.some((clause) => clause.key === key))) {
+		error(400, 'That clause is not one this text can answer.');
+	}
+	if (ticked.size === 0 && offered.some((clause) => clause.normativity === 'MUST')) {
+		error(400, 'Tick at least one clause this text answers.');
+	}
+	return offered
+		.filter((clause) => ticked.has(clause.key))
 		.map((clause) => ({ key: clause.key, ref: clause.ref }));
 }
 
+export type FreezeOptions = {
+	/** The section's title: what a first definition is called. */
+	section: string;
+	clauses: {
+		key: string;
+		ref: string;
+		normativity: Normativity;
+		body: string;
+		/** Adopted definitions recorded as answering it already. */
+		answeredBy: { definitionId: string; name: string }[];
+	}[];
+	/** Add or overwrite has to be answered. */
+	ask: boolean;
+	existing: {
+		definitionId: string;
+		name: string;
+		adopted: boolean;
+		refs: string[];
+		answers: string[];
+	}[];
+	/** What is ticked before the steward changes anything: the version it continues. */
+	answers: string[];
+	/** The definition whose next version this is, when that is already settled. */
+	continues: string | null;
+	/** What this was read from, sent back so a freeze can tell that it has changed. */
+	basis: string;
+};
+
 /**
- * The decision that adopted an artifact — what a Ratification Record is rendered
+ * What the freeze form has to ask about this thread, beyond the decision itself.
+ *
+ * For whoever may freeze and nobody else: it names every definition of the
+ * section, a restricted one included. Null when the thread is about nothing that
+ * can be decided, or about a local definition — there is nothing to ask.
+ */
+export function freezeOptions(
+	ctx: Ctx,
+	thread: Discussion,
+	options: { db?: Db } = {}
+): FreezeOptions | null {
+	requirePermission(ctx, 'decision.freeze');
+	const db = options.db ?? getDb();
+	const standard = activeStandardView(db, ctx);
+	if (!standard) return null;
+	const { view } = standard;
+	// A thread about nothing this standard asks: the freeze refuses it, in its
+	// own words, and reading the thread must not.
+	const named = sectionOf(view, thread);
+	if (!thread.definitionId && !(named && view.section(named))) return null;
+	const locale = ctx.community.locale;
+	const subject = freezeSubject(db, ctx, thread, standard);
+	if (!subject.sectionKey) return null;
+
+	const coverage = coverageByDefinition(db, standard.row.id);
+	const inSection =
+		groupBySection(view, definitionsIn(db, ctx, standard, subject.sectionKey), coverage).get(
+			subject.sectionKey
+		) ?? [];
+	const asked = new Set(subject.existing.map((row) => row.id));
+
+	return {
+		section: definitionName(view, { title: null, sectionKey: subject.sectionKey }, locale),
+		clauses: answerableClauses(view, subject.sectionKey).map((clause) => ({
+			key: clause.key,
+			ref: clause.ref,
+			normativity: clause.normativity,
+			body: view.clauseText(clause, locale).value,
+			answeredBy: inSection
+				.filter(
+					(row) =>
+						row.id !== subject.settled?.id &&
+						row.adoptedVersionId !== null &&
+						coverage.get(row.id)?.has(clause.key)
+				)
+				.map((row) => ({ definitionId: row.id, name: definitionName(view, row, locale) }))
+		})),
+		ask: subject.ask,
+		existing: inSection
+			.filter((row) => asked.has(row.id))
+			.map((row) => ({
+				definitionId: row.id,
+				name: definitionName(view, row, locale),
+				adopted: row.adoptedVersionId !== null,
+				refs: refsAnswered(view, coverage.get(row.id)),
+				answers: [...(coverage.get(row.id) ?? [])]
+			})),
+		answers: subject.settled ? [...(coverage.get(subject.settled.id) ?? [])] : [],
+		continues:
+			subject.settled?.adoptedVersionId != null
+				? definitionName(view, subject.settled, locale)
+				: null,
+		basis: basisOf(subject)
+	};
+}
+
+/**
+ * The decision that completed an artifact — what a Ratification Record is rendered
  * from. docs/12, resolved 3 September 2026.
  *
- * It is the decision behind the *last* required section to be answered: that is
- * the moment the artifact became complete. An optional section adopted later
- * does not move it. Returns null while it is not.
+ * It is the decision behind the *last* required clause to be answered: that is
+ * the moment the artifact became complete. An optional section adopted later, or
+ * a further definition of a section already answered, does not move it. Returns
+ * null while it is not.
  */
 export function ratificationRecord(
 	ctx: Ctx,
@@ -681,38 +915,51 @@ export function ratificationRecord(
 	const authored = standard.view.requiredSectionsOf(artifactKey).map((s) => s.key);
 	if (authored.length === 0) return null;
 
+	// Incomplete artifacts have no ratification record, because they were never
+	// ratified.
+	const answers = sectionAnswers(db, standard);
+	if (!authored.every((key) => answers.get(key)?.answered)) return null;
+
 	// Restricted to *this artifact's* sections. Read across the whole community
 	// standard, the latest adoption is whichever section anyone answered most
 	// recently — so a finished Governance Charter would cite the Treasury
 	// decision that happened to come after it.
 	const adopted = db
-		.select({
-			sectionKey: definition.sectionKey,
-			decisionId: definitionVersion.decisionId,
-			adoptedAt: definitionVersion.adoptedAt
-		})
+		.select({ id: definition.id, sectionKey: definition.sectionKey, decision })
 		.from(definition)
 		.innerJoin(definitionVersion, eq(definitionVersion.id, definition.adoptedVersionId))
+		.innerJoin(decision, eq(decision.id, definitionVersion.decisionId))
 		.where(
 			and(
 				eq(definition.communityStandardId, standard.row.id),
-				isNotNull(definition.adoptedVersionId),
 				inArray(definition.sectionKey, authored)
 			)
 		)
 		.all();
+	const coverage = coverageByDefinition(db, standard.row.id);
 
-	// Incomplete artifacts have no ratification record, because they were never
-	// ratified.
-	const answered = new Set(adopted.map((row) => row.sectionKey));
-	if (!authored.every((key) => answered.has(key))) return null;
+	/**
+	 * A clause was settled by the first definition to answer it, so one added
+	 * later does not move the moment. By register number rather than by time: two
+	 * decisions recorded in one minute still have an order.
+	 */
+	const first = (rows: typeof adopted) =>
+		rows.map((row) => row.decision).sort((a, b) => a.seq - b.seq)[0];
+	const settling = authored.flatMap((sectionKey) => {
+		const inSection = adopted.filter((row) => row.sectionKey === sectionKey);
+		const { countable } = answers.get(sectionKey)!;
+		return countable.length === 0
+			? [first(inSection)]
+			: countable.map((clause) =>
+					first(inSection.filter((row) => coverage.get(row.id)?.has(clause.key)))
+				);
+	});
 
-	const latest = adopted
-		.filter((row) => row.decisionId !== null && row.adoptedAt !== null)
-		.sort((a, b) => b.adoptedAt!.getTime() - a.adoptedAt!.getTime())[0];
-	if (!latest?.decisionId) return null;
-
-	return db.select().from(decision).where(eq(decision.id, latest.decisionId)).get() ?? null;
+	return (
+		settling
+			.filter((found): found is Decision => found !== undefined)
+			.sort((a, b) => b.seq - a.seq)[0] ?? null
+	);
 }
 
 /**

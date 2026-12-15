@@ -6,8 +6,9 @@ Covers the guidance beside a Path question: sub-questions a proposal should answ
 ### Requirement: A Path item may carry sub-questions, answered in one discussion
 
 Sub-questions that accompany a section's Path question MUST NOT create further
-Path items, discussions or definitions: the section remains one item, one
-discussion and one definition, and a proposal answers its sub-questions together.
+Path items, discussions or definitions: the section remains one item, and a
+proposal may answer its sub-questions together. Nothing MUST stop a community from
+answering the section's clauses in more than one definition.
 A sub-question MUST NOT ask about something another section of the standard owns.
 
 #### Scenario: Registered authorities

@@ -10,6 +10,7 @@ import { transparencyException } from '../db/schema/visibility.js';
 import { activeStandardView, answeredSections } from './completeness.js';
 import { readiness } from './readiness.js';
 import { restrictedInClosedLayers } from './layer-checks.js';
+import { publicName } from './section-definitions.js';
 
 /**
  * "We checked ourselves on this date, and here is what we found."
@@ -32,10 +33,16 @@ export type AuditSnapshot = {
 	version: string;
 	/** Named, not counted: "four artifacts missing" is not something to act on. */
 	incompleteArtifacts: { key: string; title: string; missing: string[] }[];
-	/** Countable MUSTs with no owning definition adopted. */
+	/** Countable MUSTs no adopted definition answers. */
 	uncoveredClauses: { key: string; ref: string }[];
 	/** Adopted before the community had a Decision Matrix, with what it was adopted under. */
-	provisional: { definitionId: string; sectionKey: string | null; adoptedAt: number | null }[];
+	provisional: {
+		definitionId: string;
+		sectionKey: string | null;
+		/** What every member may read of its name. Absent from older snapshots. */
+		title?: string;
+		adoptedAt: number | null;
+	}[];
 	/**
 	 * Layer 0–2 rules members cannot read, where the standard allows no
 	 * exception. Absent from snapshots taken before this was a condition, which
@@ -43,7 +50,12 @@ export type AuditSnapshot = {
 	 */
 	restricted?: { definitionId: string; sectionKey: string; layer: number }[];
 	/** Past its review date, still adopted, still counting. */
-	pastReview: { definitionId: string; sectionKey: string | null; reviewDueAt: number }[];
+	pastReview: {
+		definitionId: string;
+		sectionKey: string | null;
+		title?: string;
+		reviewDueAt: number;
+	}[];
 	/** Frozen anyway, which the register shows and an auditor asks about. */
 	decisionsOverObjections: { ref: string; unresolved: number }[];
 	/** What is hidden, from whom, and until when. */
@@ -118,6 +130,7 @@ export function runSelfAudit(ctx: Ctx, options: { db?: Db } = {}): SelfAudit {
 		.map((row) => ({
 			definitionId: row.id,
 			sectionKey: row.sectionKey,
+			title: publicName(standard.view, row, locale),
 			adoptedAt: adoptedAtOf(db, row.adoptedVersionId)
 		}));
 
@@ -126,6 +139,7 @@ export function runSelfAudit(ctx: Ctx, options: { db?: Db } = {}): SelfAudit {
 		.map((row) => ({
 			definitionId: row.id,
 			sectionKey: row.sectionKey,
+			title: publicName(standard.view, row, locale),
 			reviewDueAt: row.reviewDueAt!.getTime()
 		}));
 
@@ -133,7 +147,7 @@ export function runSelfAudit(ctx: Ctx, options: { db?: Db } = {}): SelfAudit {
 		.filter((row) => row.scope === 'local' && row.reviewDueAt && row.reviewDueAt.getTime() < now)
 		.map((row) => ({
 			definitionId: row.id,
-			title: row.title,
+			title: publicName(standard.view, row, locale),
 			reviewDueAt: row.reviewDueAt!.getTime()
 		}));
 
@@ -200,16 +214,52 @@ export function runSelfAudit(ctx: Ctx, options: { db?: Db } = {}): SelfAudit {
 	return db.select().from(selfAudit).where(eq(selfAudit.id, id)).get()!;
 }
 
-/** Every audit this community has run, newest first. */
+/**
+ * Every audit this community has run, newest first.
+ *
+ * The findings are as recorded; the names are not simply read back. A rule
+ * restricted since an audit named it would otherwise go on being named to every
+ * member, so those go by what `publicName` allows today.
+ */
 export function listSelfAudits(ctx: Ctx, options: { db?: Db } = {}): SelfAudit[] {
 	requirePermission(ctx, 'community.read');
 	const db = options.db ?? getDb();
-	return db
+	const audits = db
 		.select()
 		.from(selfAudit)
 		.where(eq(selfAudit.communityId, ctx.community.id))
 		.orderBy(desc(selfAudit.runAt))
 		.all();
+
+	const view = activeStandardView(db, ctx)?.view ?? null;
+	const hidden = new Map(
+		db
+			.select()
+			.from(definition)
+			.where(
+				and(eq(definition.communityId, ctx.community.id), eq(definition.visibility, 'restricted'))
+			)
+			.all()
+			.map((row) => [row.id, publicName(view, row, ctx.community.locale as 'en')])
+	);
+	const renamed = <T extends { definitionId: string }>(rows: T[]): T[] =>
+		rows.map((row) => {
+			const title = hidden.get(row.definitionId);
+			return title === undefined ? row : { ...row, title };
+		});
+
+	return audits.map((audit) => {
+		const snapshot = audit.snapshot as AuditSnapshot;
+		return {
+			...audit,
+			snapshot: {
+				...snapshot,
+				provisional: renamed(snapshot.provisional),
+				pastReview: renamed(snapshot.pastReview),
+				localPastReview: renamed(snapshot.localPastReview)
+			}
+		};
+	});
 }
 
 function adoptedAtOf(db: Db, versionId: string | null): number | null {

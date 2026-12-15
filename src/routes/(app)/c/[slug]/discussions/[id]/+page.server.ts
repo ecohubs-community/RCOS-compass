@@ -7,7 +7,12 @@ import { getDb } from '#lib/server/db/index.ts';
 import { decision } from '#lib/server/db/schema/decisions.ts';
 import type { Discussion } from '#lib/server/db/schema/discussions.ts';
 import { enqueue } from '#lib/server/jobs/queue.ts';
-import { freeze, suggestedDecisionType } from '#lib/server/services/decisions.ts';
+import {
+	freeze,
+	freezeOptions,
+	suggestedDecisionType,
+	type FreezeChoice
+} from '#lib/server/services/decisions.ts';
 import { listMembers } from '#lib/server/services/members.ts';
 import {
 	addMessage,
@@ -426,6 +431,11 @@ export const load: PageServerLoad = ({ locals, params, url }) => {
 		idempotencyKey: randomUUID(),
 		freezeOpen: url.searchParams.get('freeze') === '1',
 		/**
+		 * The clauses the text could answer, and the definitions already there.
+		 * Only for someone who can freeze: it names restricted definitions too.
+		 */
+		freezeOptions: ctxCan(ctx, 'decision.freeze') ? freezeOptions(ctx, thread, { db }) : null,
+		/**
 		 * Who may be recorded as present: every current member, not only those
 		 * who answered. Only for someone who can freeze — nobody else sees the
 		 * form, and the list is not needed to read a thread.
@@ -801,6 +811,16 @@ export const actions: Actions = {
 			consentedToPublish: form.getAll('attendeePublish').includes(String(value))
 		}));
 
+		// `new`, or the definition to overwrite. Absent when nothing was asked — and
+		// the service refuses that if it should have been.
+		const chosen = String(form.get('target') ?? '');
+		const target: FreezeChoice | undefined =
+			chosen === 'new'
+				? { kind: 'new', title: String(form.get('definitionName') ?? '') }
+				: chosen
+					? { kind: 'version', definitionId: chosen }
+					: undefined;
+
 		const outcome = await run('freeze', () =>
 			freeze(
 				event.locals.ctx!,
@@ -817,6 +837,9 @@ export const actions: Actions = {
 					...counts,
 					reviewDueAt,
 					attendees,
+					answers: form.getAll('answers').map(String),
+					target,
+					basis: String(form.get('basis') ?? ''),
 					rationale: String(form.get('rationale') ?? '') || null
 				},
 				{ db: getDb() }

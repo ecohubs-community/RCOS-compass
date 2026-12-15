@@ -9,6 +9,7 @@
 	import Markdown from '#lib/components/ui/Markdown.svelte';
 	import StatusChip from '#lib/components/ui/StatusChip.svelte';
 	import { links } from '#lib/links.ts';
+	import OpenClauses from '#lib/components/ui/OpenClauses.svelte';
 	import CitedClauses from '#lib/components/ui/CitedClauses.svelte';
 	import ClauseRef from '#lib/components/ui/ClauseRef.svelte';
 	import Requirement from '#lib/components/Requirement.svelte';
@@ -98,10 +99,45 @@
 			</span>
 		{/if}
 	</div>
-	{#if data.requirement}
+	{#if data.definition.section}
+		<p class="text-fg-secondary mt-1">
+			{m.definition_in_section({ section: data.definition.section })}
+		</p>
+	{/if}
+	{#if data.definition.answers.length > 0}
+		<p class="text-meta text-fg-secondary mt-1">
+			<OpenClauses
+				label={m.definition_answers()}
+				refs={data.definition.answers}
+				hrefFor={(ref) => links.clause(slug, ref)}
+			/>
+		</p>
+	{:else if data.requirement}
 		<p class="text-meta mt-1">
 			<CitedClauses cites={data.requirement.clauses} hrefFor={(ref) => links.clause(slug, ref)} />
 		</p>
+	{/if}
+	{#if data.provenance.neighbours.length > 0}
+		<!-- Two rules on one subject can contradict each other; a reader of one is told about the other. -->
+		<div class="text-meta text-fg-secondary mt-1 flex flex-wrap items-center gap-x-3">
+			<span>{m.definition_neighbours()}</span>
+			<ul class="contents">
+				{#each data.provenance.neighbours as other (other.definitionId)}
+					<li>
+						<a
+							href={links.definition(slug, other.definitionId)}
+							class="text-fg inline-flex min-h-11 items-center underline underline-offset-2"
+							>{other.title}</a
+						>
+						{#if other.refs.length > 0}
+							<span class="text-fg-muted" data-tabular
+								>{other.refs.map((ref) => `§${ref}`).join(' · ')}</span
+							>
+						{/if}
+					</li>
+				{/each}
+			</ul>
+		</div>
 	{/if}
 
 	<!--
@@ -537,12 +573,12 @@
 			{#if data.provenance.related.length > 0}
 				<h3 class="mt-5 font-medium">{m.history_related()}</h3>
 				<ul class="mt-1 flex flex-col gap-1.5">
-					{#each data.provenance.related as rel (rel.sectionKey)}
+					{#each data.provenance.related as rel (rel.definitionId ?? rel.sectionKey)}
 						<li class="text-meta">
 							{#if rel.definitionId}
 								<a
 									href={links.definition(slug, rel.definitionId)}
-									class="text-fg underline underline-offset-2">{rel.title}</a
+									class="text-fg underline underline-offset-2">{rel.name ?? rel.title}</a
 								>
 							{:else}
 								<span class="text-fg">{rel.title}</span>

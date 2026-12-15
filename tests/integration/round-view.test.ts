@@ -11,7 +11,6 @@ import { notification } from '../../src/lib/server/db/schema/notifications.js';
 import { community, communityStandard } from '../../src/lib/server/db/schema/tenancy.js';
 import { runNotificationSweep } from '../../src/lib/server/jobs/notification-sweep.js';
 import { interimRule, setInterimRule } from '../../src/lib/server/services/adoption-rule.js';
-import { freeze } from '../../src/lib/server/services/decisions.js';
 import { addProposal, openDiscussion } from '../../src/lib/server/services/discussions.js';
 import {
 	listLabelledObjections,
@@ -20,6 +19,7 @@ import {
 import { getVotingProvider } from '../../src/lib/server/voting/index.js';
 import { interimRuleOf, passChecklist } from '../../src/lib/shared/pass-checklist.js';
 import { createTestDb } from '../support/db.js';
+import { freezeWholeSection } from '../support/freeze.js';
 import { catchRefusal } from '../support/errors.js';
 import { makeCommunity, makeMembership, makeUser } from '../support/factories.js';
 
@@ -333,7 +333,7 @@ describe('what it takes to pass', () => {
 			false
 		]);
 
-		const recorded = freeze(
+		const recorded = freezeWholeSection(
 			fresh(ana),
 			{
 				discussionId,

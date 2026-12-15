@@ -48,6 +48,7 @@ export const load: PageServerLoad = ({ locals, url }) => {
 		effort: effortLabel(item.effort),
 		start: item.start,
 		cites: item.cites,
+		stillOpen: item.stillOpen,
 		discussionId: item.discussionId,
 		override: item.override,
 		layer: item.layer,

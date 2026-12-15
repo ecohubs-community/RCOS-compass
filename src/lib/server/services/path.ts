@@ -1,10 +1,10 @@
-import { and, desc, eq, isNotNull, lt } from 'drizzle-orm';
+import { and, eq, isNotNull, lt } from 'drizzle-orm';
 import { requirePermission, type Ctx } from '../auth/guard.js';
 import { getDb, type Db } from '../db/index.js';
 import { definition } from '../db/schema/definitions.js';
 import { discussion } from '../db/schema/discussions.js';
 import type { Effort } from '../standard/types.js';
-import { activeStandardView, answeredSections, sectionOf } from './completeness.js';
+import { activeStandardView, answeredIn, openWorkBySection } from './completeness.js';
 import {
 	activeWeights,
 	applyOverrides,
@@ -17,6 +17,7 @@ import {
 } from './ordering.js';
 import { getRiskProfile } from './risk-profile.js';
 import { citedClauses, questionFor, type CitedClause } from './requirement.js';
+import { sectionAnswers } from './section-definitions.js';
 
 /**
  * What a community still has to decide, in an order that is not arbitrary.
@@ -62,8 +63,13 @@ export type PathItem = {
 	 */
 	cites: CitedClause[];
 	/**
+	 * The required clauses nobody has answered yet, when something in the section
+	 * is adopted already; empty for a section nobody has started.
+	 */
+	stillOpen: string[];
+	/**
 	 * What "Start discussion" files the thread against: always the section, and
-	 * its first countable clause when it owns one. 28 sections own none, and
+	 * its first clause still open when it owns one. 28 sections own none, and
 	 * used to offer nothing to start.
 	 */
 	start: { sectionKey: string; clauseKey: string | null };
@@ -97,46 +103,16 @@ export function path(
 	const standard = activeStandardView(db, ctx);
 	if (!standard) return [];
 
-	const answered = answeredSections(db, standard.row.id);
-	/**
-	 * Open threads by the section they answer, through `sectionOf` — the same
-	 * rule the freeze uses. Keyed by clause, a thread on a clause two sections
-	 * cite (voluntary exit owns §3.6.4, forced exit references it) could be
-	 * offered as either's, and a thread for a section owning no clause could
-	 * never be found at all. The newest activity wins when there are two.
-	 */
-	const openBySection = new Map<string, string>();
-	for (const thread of db
-		.select()
-		.from(discussion)
-		.where(and(eq(discussion.communityId, ctx.community.id), eq(discussion.status, 'open')))
-		.orderBy(desc(discussion.lastActivityAt))
-		.all()) {
-		const sectionKey = sectionOf(standard.view, thread);
-		if (sectionKey && !openBySection.has(sectionKey)) openBySection.set(sectionKey, thread.id);
-	}
-
-	/**
-	 * Every clause a section owns, not only its first.
-	 *
-	 * A thread is filed against one clause; a section usually owns several, and
-	 * looking at the first alone meant a discussion opened on any of the others
-	 * did not exist as far as this list was concerned. One pass, because
-	 * `countableClauses()` re-filters every clause on each call and this loop
-	 * runs once per authored section.
-	 */
-	const clausesByOwner = new Map<string, string[]>();
-	for (const clause of standard.view.countableClauses()) {
-		if (!clause.owner) continue;
-		clausesByOwner.set(clause.owner, [...(clausesByOwner.get(clause.owner) ?? []), clause.key]);
-	}
+	const answers = sectionAnswers(db, standard);
+	const answered = answeredIn(answers);
+	const openBySection = openWorkBySection(db, ctx.community.id, standard.view, answers);
 
 	const weights = options.weights ?? activeWeights(db, ctx.community.id);
 	const inputs = gatherInputs(
 		db,
 		ctx.community.id,
 		standard.view,
-		answered,
+		{ answered, openThreads: new Set(openBySection.keys()) },
 		weights,
 		getRiskProfile(ctx, { db })
 	);
@@ -150,10 +126,11 @@ export function path(
 			const annotation = standard.view.annotation(section.key);
 			const artifact = standard.view.artifact(section.artifact);
 			const blocking = (annotation?.dependsOn ?? []).filter((key) => !answered.has(key));
-			const ownedClauses = clausesByOwner.get(section.key) ?? [];
+			const { open, adopted } = answers.get(section.key)!;
+			const openClauses = open.map((clause) => clause.key);
 
 			const scored = score(
-				{ sectionKey: section.key, layer: artifact?.layer ?? null, blocking, ownedClauses },
+				{ sectionKey: section.key, layer: artifact?.layer ?? null, blocking, openClauses },
 				inputs,
 				standard.view
 			);
@@ -166,8 +143,9 @@ export function path(
 				effort: annotation?.effort ?? ('one_meeting' as Effort),
 				reason: reasonFrom(scored.contributions),
 				cites: citedClauses(standard.view, section.key),
-				start: { sectionKey: section.key, clauseKey: ownedClauses[0] ?? null },
-				discussionId: openBySection.get(section.key) ?? null,
+				stillOpen: adopted ? open.map((clause) => clause.ref) : [],
+				start: { sectionKey: section.key, clauseKey: openClauses[0] ?? null },
+				discussionId: openBySection.get(section.key)?.[0]?.id ?? null,
 				contributions: scored.contributions,
 				score: scored.score
 			};

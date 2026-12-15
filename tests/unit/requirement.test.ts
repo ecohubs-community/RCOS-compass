@@ -3,6 +3,7 @@ import { getStandard } from '../../src/lib/server/standard/index.js';
 import {
 	compareRefs,
 	guideFor,
+	obligationOf,
 	requirementFor,
 	standardName
 } from '../../src/lib/server/services/requirement.js';
@@ -168,5 +169,24 @@ describe('guideFor', () => {
 			'en'
 		)!.prompts.join(' ');
 		expect(prompts).not.toMatch(/which kinds of work|points|credits|tokens/i);
+	});
+});
+
+describe('obligationOf', () => {
+	const key = (ref: string) => view.clauseByRef(ref)!.key;
+	const suspension = requirementFor(view, view.clauseByRef('3.7.1')!.owner!, 'en');
+
+	it('is the strongest word of the section while nothing is adopted', () => {
+		expect(obligationOf(suspension, null)).toBe('MUST');
+	});
+
+	it('is the strongest word of what the text answers once something is', () => {
+		expect(obligationOf(suspension, new Set([key('3.7.1')]))).toBe('MAY');
+		expect(obligationOf(suspension, new Set([key('3.7.1'), key('3.7.2')]))).toBe('MUST');
+		expect(obligationOf(suspension, new Set())).toBeNull();
+	});
+
+	it('is nothing for a rule of the community’s own', () => {
+		expect(obligationOf(null, null)).toBeNull();
 	});
 });

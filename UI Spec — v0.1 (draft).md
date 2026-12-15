@@ -382,8 +382,9 @@ in `docs/03-data-model.md`:
   mockups number them by layer (`1.2.5`). Canonical is the document section
   number, with the layer shown as a label and a stable slug key underneath so an
   RCOS v0.2 renumbering doesn't orphan a community's records.
-- **Cardinality** (was open question §10.5): **one owning definition per clause**,
-  plus non-owning cross-references. Exit rules are owned by Layer 1 and referenced
+- **Cardinality** (was open question §10.5): **one owning section per clause**,
+  plus non-owning cross-references. A section can hold several definitions, each
+  answering the clauses a steward confirmed for it (`docs/03-data-model.md` §4). Exit rules are owned by Layer 1 and referenced
   by Layer 4.
 - **Status is derived, not stored** — from (adopted version, open proposal, open
   discussion, review date). `Provisional` and `AI-drafted` are modifiers that sit
@@ -658,7 +659,7 @@ immutable `self_audit` record containing, at that moment:
 
 - compliance: yes / no, and if no, every mandatory artifact that is missing or
   incomplete;
-- every clause with no owning definition;
+- every clause no adopted definition answers;
 - every definition still **provisional**, with the interim rule it was adopted under;
 - every definition past its **review date**;
 - every decision frozen over an **unresolved objection**;
@@ -1222,9 +1223,10 @@ names when an artifact is published, and where the operator's powers stop
    **Answered:** markdown in the `RCOS-website` repo, which generates YAML that
    Compass vendors under `standard/`, pinned by hash — a script, not a migration
    (`docs/08-roadmap-mvp.md` P1).
-5. ~~**Does a definition belong to one section only?**~~ **Resolved:** one owning
-   definition per clause, enforced by a unique constraint, plus non-owning
-   cross-references. Consequence: every one of the 185 `MUST` clauses must be
+5. ~~**Does a definition belong to one section only?**~~ **Resolved:** yes, and a
+   section can hold several, each answering the clauses a steward confirmed
+   (revised 2026-12-15, `docs/03-data-model.md` §4). Each clause has one owning
+   section in the standard, plus non-owning cross-references. Consequence: every one of the 185 `MUST` clauses must be
    assigned to exactly one template section during the content build, and CI
    fails on an unassigned or doubly-assigned clause.
 

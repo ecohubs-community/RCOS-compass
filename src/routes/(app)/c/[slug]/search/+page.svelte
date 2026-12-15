@@ -1,4 +1,5 @@
 <script lang="ts">
+	import * as m from '#lib/paraglide/messages.js';
 	import { links } from '#lib/links.ts';
 
 	let { data } = $props();
@@ -88,14 +89,22 @@
 							<span class="text-fg-muted text-meta ml-auto">Layer {clause.layer}</span>
 						</div>
 						<p class="text-fg-secondary mt-2">{clause.text}</p>
-						{#if clause.definitionId}
-							<p class="mt-2">
-								<a
-									href={links.definition(slug, clause.definitionId)}
-									class="text-fg underline underline-offset-2">What this community decided</a
-								>
-							</p>
-						{:else if clause.sectionKey}
+						{#if clause.definitions.length > 0}
+							<p class="text-fg-muted text-meta mt-2">{m.search_clause_decided()}</p>
+							<ul>
+								{#each clause.definitions as answer (answer.definitionId)}
+									<li>
+										<a
+											href={links.definition(slug, answer.definitionId)}
+											class="text-fg inline-flex min-h-11 items-center underline underline-offset-2"
+											>{answer.title}</a
+										>
+									</li>
+								{/each}
+							</ul>
+						{:else if clause.answered}
+							<p class="text-fg-muted text-meta mt-2">{m.search_clause_restricted()}</p>
+						{:else if clause.sectionKey && clause.answerable}
 							<p class="text-fg-muted text-meta mt-2">
 								This community has not answered this yet.
 								<!--

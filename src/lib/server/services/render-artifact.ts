@@ -10,6 +10,12 @@ import { definition, definitionVersion } from '../db/schema/definitions.js';
 import type { Locale } from '../standard/types.js';
 import { standardViewFor } from './completeness.js';
 import { communityLocale } from './community-locale.js';
+import {
+	coverageByDefinition,
+	groupBySection,
+	refsAnswered,
+	sectionAnswers
+} from './section-definitions.js';
 
 /**
  * An artifact as a document. UI spec §4.8.
@@ -30,14 +36,31 @@ import { communityLocale } from './community-locale.js';
  * restricted definition does not contain it, and neither does the public page.
  */
 
+export type RenderedAnswer = {
+	definitionId: string;
+	/** Its own name, when the section has another definition to tell it from. */
+	name: string | null;
+	/** The community's adopted text. */
+	body: string;
+	/** The clauses it was recorded as answering. */
+	refs: string[];
+	/** How it was adopted, so a reader can check rather than trust. */
+	adopted: { decisionRef: string | null; adoptedAt: number };
+	provisional: boolean;
+};
+
 export type RenderedSection = {
 	key: string;
 	title: string;
-	/** The community's adopted text, or null where they have not decided yet. */
-	body: string | null;
-	/** How it was adopted, so a reader can check rather than trust. */
-	adopted: { decisionRef: string | null; adoptedAt: number } | null;
-	provisional: boolean;
+	/** Every adopted text this audience may read; empty where there is none. */
+	answers: RenderedAnswer[];
+	/**
+	 * Required clauses no adopted definition answers, beside a text that answers
+	 * others. Worked out over every adopted definition, whoever may read it: a
+	 * clause answered by one this reader cannot see is decided, and calling it
+	 * open would be false. Empty when there is no text to read it against.
+	 */
+	open: string[];
 };
 
 export type RenderedAddition = {
@@ -95,7 +118,7 @@ export function renderArtifact(
 					.where(
 						and(
 							eq(definition.communityId, communityId),
-							eq(definition.scope, 'standard'),
+							eq(definition.communityStandardId, standard.row.id),
 							inArray(definition.sectionKey, sectionKeys),
 							visibleTo(audience, definition.visibility)
 						)
@@ -104,22 +127,34 @@ export function renderArtifact(
 
 	const versions = versionsOf(db, rows);
 	const refs = decisionRefs(db, communityId, [...versions.values()]);
-	const bySection = new Map(rows.map((row) => [row.sectionKey!, row]));
+	const coverage = coverageByDefinition(db, standard.row.id);
+	const open = sectionAnswers(db, standard);
+	const bySection = groupBySection(standard.view, rows, coverage);
 
 	const sections = standard.view.authoredSectionsOf(artifactKey).map((section) => {
-		const own = bySection.get(section.key);
-		const version = own?.adoptedVersionId ? versions.get(own.adoptedVersionId) : undefined;
+		const answers = (bySection.get(section.key) ?? []).flatMap((row): RenderedAnswer[] => {
+			const version = row.adoptedVersionId ? versions.get(row.adoptedVersionId) : undefined;
+			if (!version) return [];
+			return [
+				{
+					definitionId: row.id,
+					name: row.title,
+					body: version.body,
+					refs: refsAnswered(standard.view, coverage.get(row.id)),
+					adopted: {
+						decisionRef: version.decisionId ? (refs.get(version.decisionId) ?? null) : null,
+						adoptedAt: (version.adoptedAt ?? version.createdAt).getTime()
+					},
+					provisional: row.provisional
+				}
+			];
+		});
 		return {
 			key: section.key,
 			title: localised(section.i18n).title ?? section.key,
-			body: version?.body ?? null,
-			adopted: version
-				? {
-						decisionRef: version.decisionId ? (refs.get(version.decisionId) ?? null) : null,
-						adoptedAt: (version.adoptedAt ?? version.createdAt).getTime()
-					}
-				: null,
-			provisional: own?.provisional ?? false
+			answers,
+			open:
+				answers.length > 0 ? (open.get(section.key)?.open ?? []).map((clause) => clause.ref) : []
 		};
 	});
 
@@ -203,6 +238,16 @@ function decisionRefs(
 	);
 }
 
+/** `Answers §2.2.3, §2.2.4`, for the documents a community hands to somebody outside. */
+export const answersLine = (refs: string[]) =>
+	refs.length > 0 ? `Answers ${refs.map((ref) => `§${ref}`).join(', ')}` : null;
+
+/** The required clauses a section's texts leave open, by name and never as a share. */
+export const openLine = (refs: string[]) =>
+	refs.length > 0
+		? `Not yet decided by this community: ${refs.map((ref) => `§${ref}`).join(', ')}.`
+		: null;
+
 /**
  * The Markdown adapter, for the export bundle and the git mirror.
  *
@@ -218,19 +263,22 @@ export function artifactToMarkdown(rendered: RenderedArtifact): string {
 
 	for (const section of rendered.sections) {
 		lines.push(`## ${section.title}`, '');
-		if (section.body) {
-			lines.push(section.body, '');
+		for (const answer of section.answers) {
+			if (answer.name) lines.push(`### ${answer.name}`, '');
+			lines.push(answer.body, '');
 			const provenance = [
-				section.adopted?.decisionRef ? `Adopted by ${section.adopted.decisionRef}` : 'Adopted',
-				section.adopted ? isoDateIn(section.adopted.adoptedAt, rendered.timeZone) : null,
-				section.provisional ? 'provisional' : null
+				answersLine(answer.refs),
+				answer.adopted.decisionRef ? `Adopted by ${answer.adopted.decisionRef}` : 'Adopted',
+				isoDateIn(answer.adopted.adoptedAt, rendered.timeZone),
+				answer.provisional ? 'provisional' : null
 			]
 				.filter(Boolean)
 				.join(' · ');
 			lines.push(`*${provenance}*`, '');
-		} else {
-			lines.push('*Not yet decided by this community.*', '');
 		}
+		if (section.answers.length === 0) lines.push('*Not yet decided by this community.*', '');
+		const open = openLine(section.open);
+		if (open) lines.push(`*${open}*`, '');
 	}
 
 	if (rendered.localAdditions.length > 0) {

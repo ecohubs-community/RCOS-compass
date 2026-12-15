@@ -4,11 +4,12 @@ import { resetConfigForTests } from '../../src/lib/server/config.js';
 import { newId } from '../../src/lib/server/db/id.js';
 import { setDbForTests, type Db } from '../../src/lib/server/db/index.js';
 import { communityStandard } from '../../src/lib/server/db/schema/tenancy.js';
-import { freeze, searchDecisions } from '../../src/lib/server/services/decisions.js';
+import { searchDecisions } from '../../src/lib/server/services/decisions.js';
 import { addProposal, openDiscussion } from '../../src/lib/server/services/discussions.js';
 import { lookup } from '../../src/lib/server/services/lookup.js';
 import { getStandard } from '../../src/lib/server/standard/index.js';
 import { createTestDb } from '../support/db.js';
+import { freezeWholeSection } from '../support/freeze.js';
 import { makeCommunity, makeMembership, makeUser } from '../support/factories.js';
 
 /**
@@ -72,7 +73,7 @@ function decide(title: string, body: string) {
 		{ db }
 	);
 	addProposal(ana, { discussionId: thread.id, body }, { db });
-	return freeze(
+	return freezeWholeSection(
 		ana,
 		{
 			discussionId: thread.id,
@@ -80,7 +81,7 @@ function decide(title: string, body: string) {
 			title,
 			type: 'strategic',
 			mechanism: 'consent'
-		} as Parameters<typeof freeze>[1],
+		} as Parameters<typeof freezeWholeSection>[1],
 		{ db }
 	);
 }

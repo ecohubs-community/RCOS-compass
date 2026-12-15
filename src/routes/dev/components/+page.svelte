@@ -13,6 +13,7 @@
 	import InlineText from '#lib/components/ui/InlineText.svelte';
 	import ClauseRef from '#lib/components/ui/ClauseRef.svelte';
 	import CitedClauses from '#lib/components/ui/CitedClauses.svelte';
+	import OpenClauses from '#lib/components/ui/OpenClauses.svelte';
 	import LinterPanel from '#lib/components/ui/LinterPanel.svelte';
 	import LinterNotRun from '#lib/components/ui/LinterNotRun.svelte';
 	import { HELP, type HelpId } from '#lib/help/registry.ts';
@@ -380,6 +381,9 @@
 				]}
 				hrefFor={() => '#clause-refs'}
 			/>
+		</p>
+		<p class="text-fg-muted text-meta mt-2">
+			<OpenClauses label="Still open:" refs={['2.2.4', '2.2.5']} hrefFor={() => '#clause-refs'} />
 		</p>
 	</section>
 

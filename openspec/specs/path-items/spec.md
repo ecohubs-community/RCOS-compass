@@ -41,7 +41,7 @@ count.
 #### Scenario: Starting an item whose section owns clauses
 - **WHEN** a member starts a discussion from "Voluntary Exit"
 - **THEN** the discussion is filed against that section and against §3.6.1
-- **AND** freezing it covers §3.6.1, §3.6.2 and §3.6.4
+- **AND** freezing it covers those of §3.6.1, §3.6.2 and §3.6.4 the steward confirmed
 
 #### Scenario: A member of another community
 - **WHEN** a member of community B posts a start for a section on community A's URL
@@ -74,4 +74,29 @@ be asked about what its template says to define.
 - **WHEN** a member reads the Path items for the Exit Protocol
 - **THEN** the "Voluntary Exit" question asks about leaving at any time without punishment or loss of other rights
 - **AND** what happens to a leaving member's roles, tasks, access and held assets is asked only by "Asset, Role, and Responsibility Separation"
+
+### Requirement: A partly answered section stays on the Path and says what is open
+
+A section with an adopted definition MUST stay on the Path as one item until every
+countable clause it owns is answered. The item MUST name the clauses still open,
+and starting it MUST file the discussion against the first of them. An open
+discussion MUST be offered on the item only when it is not about a clause or a
+definition that is settled already.
+
+#### Scenario: One of three clauses answered
+- **WHEN** "Voluntary Exit" is answered for §3.6.1 only
+- **THEN** its item is still on the Path and says §3.6.2 and §3.6.4 are open
+- **AND** starting it files the discussion against that section and §3.6.2
+
+#### Scenario: A change to the answered part is being discussed
+- **WHEN** the only open discussion in that section is about the definition answering §3.6.1
+- **THEN** the item still offers to start one on what is open
+
+#### Scenario: The last clause is answered
+- **WHEN** a second definition answering §3.6.2 and §3.6.4 is adopted
+- **THEN** the item leaves the Path
+
+#### Scenario: An untouched section
+- **WHEN** a section has no adopted definition
+- **THEN** its item, its place and its reasons are what they were before this requirement
 

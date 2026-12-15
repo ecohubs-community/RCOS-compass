@@ -155,8 +155,14 @@ is rejected by the check constraint and by the service.
 Adding, adopting, superseding and deleting a local definition leaves readiness,
 compliance, the artifact completeness bar and the missing-artifact list byte-for-byte
 identical. A community with one unanswered RCOS section and a hundred local
-additions is still incomplete. And the partial unique index permits many local
-definitions while still permitting only one per RCOS section.
+additions is still incomplete.
+
+**A definition answers what was confirmed** — freezing a text for one of a
+section's three clauses satisfies one, leaves the section unanswered and the
+artifact incomplete. A clause two definitions answer counts once, and adding a
+definition leaves every other one's version, decision and clauses as they were
+(`tests/integration/section-definitions.test.ts`; every surface that shows a
+section, `section-definitions-surfaces.test.ts`).
 
 **The linter** (UI spec §6.2) — table-driven fixtures: an enforceable definition
 missing a consequence flags exactly one issue; each vagueness term

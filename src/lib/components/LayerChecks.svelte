@@ -154,7 +154,8 @@
 							>{m.layer_checks_show({ count: check.items.length })}</summary
 						>
 						<ul class="mb-1 flex flex-col gap-1.5">
-							{#each check.items as item (item.title + item.reason)}
+							<!-- By position: two rules of one section can be listed by the same title. -->
+							{#each check.items as item, index (index)}
 								<li class="text-meta">
 									{#if item.definitionId}
 										<a

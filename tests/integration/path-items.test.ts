@@ -7,7 +7,7 @@ import { definition } from '../../src/lib/server/db/schema/definitions.js';
 import { decisionClause } from '../../src/lib/server/db/schema/decisions.js';
 import { discussion } from '../../src/lib/server/db/schema/discussions.js';
 import { communityStandard } from '../../src/lib/server/db/schema/tenancy.js';
-import { suggestedDecisionType, freeze } from '../../src/lib/server/services/decisions.js';
+import { suggestedDecisionType } from '../../src/lib/server/services/decisions.js';
 import {
 	addProposal,
 	getDiscussion,
@@ -19,6 +19,7 @@ import { path } from '../../src/lib/server/services/path.js';
 import { readiness } from '../../src/lib/server/services/readiness.js';
 import { getStandard } from '../../src/lib/server/standard/index.js';
 import { createTestDb } from '../support/db.js';
+import { freezeWholeSection } from '../support/freeze.js';
 import { catchRefusal } from '../support/errors.js';
 import { makeCommunity, makeMembership, makeUser } from '../support/factories.js';
 
@@ -84,9 +85,9 @@ const item = (key: string, who: Ctx = ctx) =>
 	path({ ...who }, { db }).find((entry) => entry.sectionKey === key);
 
 let keyCounter = 0;
-function freezeWith(who: Ctx, discussionId: string) {
+function freezeWith(who: Ctx, discussionId: string, answers?: string[]) {
 	addProposal(who, { discussionId, body: 'What we decided.' }, { db });
-	return freeze(
+	return freezeWholeSection(
 		who,
 		{
 			discussionId,
@@ -96,8 +97,9 @@ function freezeWith(who: Ctx, discussionId: string) {
 			mechanism: 'consent',
 			tallyPresent: 5,
 			tallyFor: 5,
-			tallyAgainst: 0
-		} as Parameters<typeof freeze>[1],
+			tallyAgainst: 0,
+			...(answers && { answers })
+		},
 		{ db }
 	);
 }
@@ -270,13 +272,13 @@ describe('freezing a section that owns no countable clause', () => {
 		expect(readiness({ ...ctx }, { db })!.satisfied).toBe(before.satisfied);
 	});
 
-	it('covers every clause a section owns when it has some', () => {
+	it('covers the clauses the steward confirmed when it has some', () => {
 		const thread = openDiscussion(
 			ctx,
 			{ title: 'Leaving', about: { kind: 'section', sectionKey: VOLUNTARY, clauseKey: '3.6.1' } },
 			{ db }
 		);
-		const recorded = freezeWith(ctx, thread.id);
+		const recorded = freezeWith(ctx, thread.id, [keyOf('3.6.1'), keyOf('3.6.4')]);
 		const refs = db
 			.select()
 			.from(decisionClause)
@@ -284,7 +286,12 @@ describe('freezing a section that owns no countable clause', () => {
 			.all()
 			.map((row) => row.ref)
 			.sort();
-		expect(refs).toEqual(['3.6.1', '3.6.2', '3.6.4']);
+		expect(refs).toEqual(['3.6.1', '3.6.4']);
+		// What is left is still on the Path, and is where the next discussion starts.
+		expect(item(VOLUNTARY)).toMatchObject({
+			stillOpen: ['3.6.2'],
+			start: { sectionKey: VOLUNTARY, clauseKey: keyOf('3.6.2') }
+		});
 	});
 
 	it('still resolves a thread opened before sections were named, through its clause', () => {

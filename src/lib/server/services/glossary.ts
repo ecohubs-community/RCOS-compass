@@ -5,6 +5,7 @@ import { getDb, type Db } from '../db/index.js';
 import { definitionVersion } from '../db/schema/definitions.js';
 import { standardViewFor } from './completeness.js';
 import { definitionsBySection } from './definitions.js';
+import { definitionName } from './section-definitions.js';
 import { communityLocale } from './community-locale.js';
 
 /** The community's own language, without needing a member context to ask. */
@@ -42,7 +43,8 @@ export type GlossaryEntry = {
 	 */
 	sectionKey: string | null;
 	sectionTitle: string | null;
-	ours: { definitionId: string; body: string; adoptedAt: number } | null;
+	/** Every adopted text for the term's section; a community may have several. */
+	ours: { definitionId: string; title: string; body: string; adoptedAt: number }[];
 };
 
 export function glossary(reader: Reader, options: { db?: Db } = {}): GlossaryEntry[] {
@@ -61,6 +63,7 @@ export function glossary(reader: Reader, options: { db?: Db } = {}): GlossaryEnt
 	// One query for the adopted texts rather than one per term: 37 terms is 37
 	// round trips otherwise, on a page that is nothing but this loop.
 	const adoptedIds = [...bySection.values()]
+		.flat()
 		.map((row) => row.adoptedVersionId)
 		.filter((id): id is string => id !== null);
 	const bodies = new Map(
@@ -77,8 +80,7 @@ export function glossary(reader: Reader, options: { db?: Db } = {}): GlossaryEnt
 	return standard.view.glossary.map((term) => {
 		const localised = standard.view.localise(term.i18n, locale);
 		const section = term.definedBy ? standard.view.section(term.definedBy) : undefined;
-		const mine = term.definedBy ? bySection.get(term.definedBy) : undefined;
-		const version = mine?.adoptedVersionId ? bodies.get(mine.adoptedVersionId) : undefined;
+		const mine = term.definedBy ? (bySection.get(term.definedBy) ?? []) : [];
 
 		return {
 			key: term.key,
@@ -89,14 +91,19 @@ export function glossary(reader: Reader, options: { db?: Db } = {}): GlossaryEnt
 			sectionTitle: section
 				? standard.view.localise(section.i18n, locale).value.title
 				: (term.definedBy ?? null),
-			ours:
-				version && mine
-					? {
-							definitionId: mine.id,
-							body: version.body,
-							adoptedAt: (version.adoptedAt ?? version.createdAt).getTime()
-						}
-					: null
+			ours: mine.flatMap((row) => {
+				const version = row.adoptedVersionId ? bodies.get(row.adoptedVersionId) : undefined;
+				return version
+					? [
+							{
+								definitionId: row.id,
+								title: definitionName(standard.view, row, locale),
+								body: version.body,
+								adoptedAt: (version.adoptedAt ?? version.createdAt).getTime()
+							}
+						]
+					: [];
+			})
 		};
 	});
 }

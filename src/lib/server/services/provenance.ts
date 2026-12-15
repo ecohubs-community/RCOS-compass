@@ -10,10 +10,17 @@ import { evidence } from '../db/schema/documents.js';
 import { definitionStatus, type DerivedStatus } from '../../shared/definition-status.js';
 import type { StandardView } from '../standard/index.js';
 import { activeStandardView, sectionOf } from './completeness.js';
-import { getDefinition } from './definitions.js';
+import { definitionsBySection, getDefinition } from './definitions.js';
 import { claimQuote, partsOf } from './evidence-parts.js';
 import { personLabel } from './person.js';
 import { compareRefs, questionFor } from './requirement.js';
+import {
+	concernsDefinition,
+	coverageByDefinition,
+	definitionName,
+	refsAnswered,
+	sectionAnswers
+} from './section-definitions.js';
 
 /**
  * How a community got to a rule: the reads behind the definition page's
@@ -34,6 +41,8 @@ export type DefinitionDiscussion = {
 	openedAt: number;
 	lastActivityAt: number;
 	messages: number;
+	/** Linked to this definition, so a freeze here is its next version. */
+	linked: boolean;
 	/** The version on the table, when there is one. */
 	currentVersion: number | null;
 	/** A consent round is open on that version. */
@@ -41,11 +50,9 @@ export type DefinitionDiscussion = {
 };
 
 /**
- * By `definitionId`, or by `sectionOf` — the thread's section, else its clause's
- * owner — the rule the Path and the freeze use, so a thread is never listed on
- * one definition and frozen into another (`provenance-ui` D1). A thread opened
- * on a clause or a section keeps `definitionId = null` after its freeze creates
- * the definition, which is why the second half exists.
+ * `concernsDefinition` decides: a linked thread belongs to the definition it is
+ * linked to; one opened on a section or a clause is about the definitions there
+ * that its question touches (`definitions-answer-clauses` D5).
  */
 export function discussionsForDefinition(
 	ctx: Ctx,
@@ -55,19 +62,23 @@ export function discussionsForDefinition(
 	const db = options.db ?? getDb();
 	const found = getDefinition(ctx, definitionId, { db });
 	const standard = activeStandardView(db, ctx);
+	const covered = standard ? coverageByDefinition(db, standard.row.id).get(found.id) : undefined;
 
 	const threads = db
 		.select()
 		.from(discussion)
 		.where(eq(discussion.communityId, ctx.community.id))
 		.all()
-		.filter(
-			(thread) =>
-				thread.definitionId === found.id ||
-				(found.sectionKey !== null &&
-					standard !== null &&
-					thread.definitionId === null &&
-					sectionOf(standard.view, thread) === found.sectionKey)
+		.filter((thread) =>
+			standard
+				? concernsDefinition(
+						standard.view,
+						thread,
+						sectionOf(standard.view, thread),
+						found,
+						covered
+					)
+				: thread.definitionId === found.id
 		);
 	if (threads.length === 0) return [];
 
@@ -119,6 +130,7 @@ export function discussionsForDefinition(
 		.map((thread) => ({
 			id: thread.id,
 			title: thread.title,
+			linked: thread.definitionId === found.id,
 			status: thread.status,
 			openedAt: thread.openedAt.getTime(),
 			lastActivityAt: thread.lastActivityAt.getTime(),
@@ -203,6 +215,8 @@ export type RelatedDefinition = {
 	ref: string | null;
 	definitionId: string | null;
 	adopted: boolean;
+	/** What it is called, where the section has several to tell apart. */
+	name: string | null;
 	/** Why it is related: it cites this one, this one cites it, or one waits on the other. */
 	why: 'cites' | 'cited' | 'depends';
 };
@@ -212,7 +226,7 @@ export type RelatedDefinition = {
  * sections that cite a clause this one owns, owners of clauses this one only
  * cites, and the Path's `dependsOn` in both directions. For a local definition,
  * the owners of the clauses it says it touches. Each resolved to this
- * community's definition when one exists and the reader may see it.
+ * community's definitions when there are any the reader may see — one entry each.
  */
 export function relatedDefinitions(
 	ctx: Ctx,
@@ -250,21 +264,43 @@ export function relatedDefinitions(
 
 	const keys = [...related.keys()].filter((key) => view.section(key)?.disposition === 'authored');
 	if (keys.length === 0) return [];
-	const answering = visibleDefinitionsBySection(ctx, standard.row.id, keys, db);
+	const answering = definitionsBySection(ctx, { db });
 
-	return keys.map((key) => {
+	return keys.flatMap((key) => {
 		const section = view.section(key)!;
-		const row = answering.get(key);
-		return {
+		const rows = answering.get(key) ?? [];
+		return (rows.length > 0 ? rows : [null]).map((row) => ({
 			sectionKey: key,
 			title: view.localise(section.i18n, ctx.community.locale).value.title,
 			question: questionFor(view, key, ctx.community.locale),
 			ref: ownedRefs(view, key)[0] ?? null,
 			definitionId: row?.id ?? null,
 			adopted: row?.adoptedVersionId != null,
+			name: row?.title ?? null,
 			why: related.get(key)!
-		};
+		}));
 	});
+}
+
+/** The other definitions of the same section that the reader may see, and what each answers. */
+export function sectionNeighbours(
+	ctx: Ctx,
+	definitionId: string,
+	options: { db?: Db } = {}
+): { definitionId: string; title: string; refs: string[]; adopted: boolean }[] {
+	const db = options.db ?? getDb();
+	const found = getDefinition(ctx, definitionId, { db });
+	const standard = activeStandardView(db, ctx);
+	if (!standard || !found.sectionKey) return [];
+	const coverage = coverageByDefinition(db, standard.row.id);
+	return (definitionsBySection(ctx, { db }).get(found.sectionKey) ?? [])
+		.filter((row) => row.id !== found.id)
+		.map((row) => ({
+			definitionId: row.id,
+			title: definitionName(standard.view, row, ctx.community.locale),
+			refs: refsAnswered(standard.view, coverage.get(row.id)),
+			adopted: row.adoptedVersionId !== null
+		}));
 }
 
 /** Confirmed evidence for the clauses a definition's section owns. Stale evidence is not shown. */
@@ -321,23 +357,35 @@ export function evidenceForDefinition(
 		.sort((a, b) => compareRefs(a.clauseRef, b.clauseRef));
 }
 
+export type SectionStatus = DerivedStatus & {
+	/**
+	 * A definition is adopted here and a required clause is still open. No status
+	 * word is true of that — not "adopted", not "drafting" — so a surface says how
+	 * many clauses are answered instead of drawing a chip.
+	 */
+	partly: { answered: number; countable: number; open: string[] } | null;
+};
+
+export type SectionStatuses = {
+	sections: Map<string, SectionStatus>;
+	definitions: Map<string, DerivedStatus>;
+};
+
 /**
- * Derived status for many sections at once — the Standard browser's 94 rows, the
- * index's every row — in a fixed number of queries, never one per definition
- * (`provenance-ui` D14). Keyed by section; local definitions by definition id.
+ * Derived status for every section and every definition in one — the Standard
+ * browser's 94 rows, the index's every row — in a fixed number of queries, never
+ * one per definition (`provenance-ui` D14).
+ *
+ * The same rule twice (`definitions-answer-clauses` D7): a definition by its own
+ * threads, and a section by all of them, where "adopted" means answered.
  */
-export function statusesBySection(
-	ctx: Ctx,
-	options: { db?: Db } = {}
-): Map<string, DerivedStatus & { definitionId: string | null; provisional: boolean }> {
+export function standardStatuses(ctx: Ctx, options: { db?: Db } = {}): SectionStatuses {
 	requirePermission(ctx, 'community.read');
 	const db = options.db ?? getDb();
 	const standard = activeStandardView(db, ctx);
-	const out = new Map<
-		string,
-		DerivedStatus & { definitionId: string | null; provisional: boolean }
-	>();
+	const out: SectionStatuses = { sections: new Map(), definitions: new Map() };
 	if (!standard) return out;
+	const { view } = standard;
 	const now = ctx.now();
 
 	const definitions = db
@@ -363,41 +411,66 @@ export function statusesBySection(
 			.all()
 			.map((row) => row.proposalPostId)
 	);
+	const coverage = coverageByDefinition(db, standard.row.id);
+	const answers = sectionAnswers(db, standard);
 
 	const byId = new Map(definitions.map((row) => [row.id, row]));
-	const threadsBySection = new Map<string, { round: boolean }[]>();
-	for (const thread of open) {
-		const sectionKey = thread.definitionId
+	const threads = open.map((thread) => ({
+		thread,
+		sectionKey: thread.definitionId
 			? (byId.get(thread.definitionId)?.sectionKey ?? null)
-			: sectionOf(standard.view, thread);
-		if (!sectionKey) continue;
-		const round = thread.currentProposalPostId
-			? openRounds.has(thread.currentProposalPostId)
-			: false;
-		threadsBySection.set(sectionKey, [...(threadsBySection.get(sectionKey) ?? []), { round }]);
+			: sectionOf(view, thread),
+		round: thread.currentProposalPostId !== null && openRounds.has(thread.currentProposalPostId)
+	}));
+	const work = (concerning: typeof threads) => ({
+		openDiscussion: concerning.length > 0,
+		openRound: concerning.some((entry) => entry.round)
+	});
+
+	for (const row of definitions) {
+		out.definitions.set(
+			row.id,
+			definitionStatus(
+				{
+					exists: true,
+					adopted: row.adoptedVersionId !== null,
+					reviewDueAt: row.reviewDueAt?.getTime() ?? null,
+					...work(
+						threads.filter((entry) =>
+							concernsDefinition(view, entry.thread, entry.sectionKey, row, coverage.get(row.id))
+						)
+					)
+				},
+				now
+			)
+		);
 	}
 
-	const sections = new Set([
-		...definitions.map((row) => row.sectionKey).filter((key): key is string => key !== null),
-		...threadsBySection.keys()
-	]);
-	const bySection = new Map(definitions.map((row) => [row.sectionKey, row]));
-	for (const sectionKey of sections) {
-		const row = bySection.get(sectionKey);
-		const threads = threadsBySection.get(sectionKey) ?? [];
-		out.set(sectionKey, {
+	for (const [sectionKey, { countable, open: unanswered, adopted, answered }] of answers) {
+		const rows = definitions.filter((row) => row.sectionKey === sectionKey);
+		// The first review that falls due is the section's: one rule past its date
+		// is a section somebody has to look at again.
+		const due = rows
+			.filter((row) => row.adoptedVersionId !== null && row.reviewDueAt !== null)
+			.map((row) => row.reviewDueAt!.getTime());
+		out.sections.set(sectionKey, {
 			...definitionStatus(
 				{
-					exists: row !== undefined,
-					adopted: row?.adoptedVersionId != null,
-					openDiscussion: threads.length > 0,
-					openRound: threads.some((thread) => thread.round),
-					reviewDueAt: row?.reviewDueAt?.getTime() ?? null
+					exists: rows.length > 0,
+					adopted: answered,
+					reviewDueAt: due.length > 0 ? Math.min(...due) : null,
+					...work(threads.filter((entry) => entry.sectionKey === sectionKey))
 				},
 				now
 			),
-			definitionId: row?.id ?? null,
-			provisional: row?.provisional ?? false
+			partly:
+				adopted && !answered
+					? {
+							answered: countable.length - unanswered.length,
+							countable: countable.length,
+							open: unanswered.map((clause) => clause.ref)
+						}
+					: null
 		});
 	}
 	return out;
@@ -408,29 +481,6 @@ function ownedRefs(view: StandardView, sectionKey: string): string[] {
 		.filter((clause) => clause.owner === sectionKey)
 		.map((clause) => clause.ref)
 		.sort(compareRefs);
-}
-
-/** This community's definitions for these sections, minus any the reader may not see. */
-function visibleDefinitionsBySection(
-	ctx: Ctx,
-	communityStandardId: string,
-	sectionKeys: string[],
-	db: Db
-) {
-	const rows = db
-		.select()
-		.from(definition)
-		.where(
-			and(
-				eq(definition.communityId, ctx.community.id),
-				eq(definition.communityStandardId, communityStandardId),
-				inArray(definition.sectionKey, sectionKeys)
-			)
-		)
-		.all()
-		// `exception.read`, the capability `visibleTo` reads, not a role.
-		.filter((row) => row.visibility !== 'restricted' || ctxCan(ctx, 'exception.read'));
-	return new Map(rows.map((row) => [row.sectionKey!, row]));
 }
 
 /** What a local definition's page shows where a standard one shows the requirement. */
@@ -518,10 +568,7 @@ export function localDefinitionContext(
 					)
 					.map((row) => ({
 						definitionId: row.id,
-						title: standard.view.localise(
-							standard.view.section(row.sectionKey!)!.i18n,
-							ctx.community.locale
-						).value.title
+						title: definitionName(standard.view, row, ctx.community.locale)
 					}))
 			: [];
 

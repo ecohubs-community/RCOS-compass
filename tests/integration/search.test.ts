@@ -8,7 +8,6 @@ import { document, passage } from '../../src/lib/server/db/schema/documents.js';
 import { communityStandard } from '../../src/lib/server/db/schema/tenancy.js';
 import { getSearchIndex, setSearchIndexForTests } from '../../src/lib/server/search/index.js';
 import type { SearchHit } from '../../src/lib/server/search/types.js';
-import { freeze } from '../../src/lib/server/services/decisions.js';
 import { restrict } from '../../src/lib/server/services/visibility.js';
 import { definition as definitionTable } from '../../src/lib/server/db/schema/definitions.js';
 import { asSignedIn } from '../../src/lib/server/auth/audience.js';
@@ -23,6 +22,7 @@ import {
 } from '../../src/lib/server/services/search.js';
 import { getStandard } from '../../src/lib/server/standard/index.js';
 import { createTestDb } from '../support/db.js';
+import { freezeWholeSection } from '../support/freeze.js';
 import { makeCommunity, makeMembership, makeUser } from '../support/factories.js';
 
 /**
@@ -75,7 +75,7 @@ function decide(who: Ctx, title: string, body: string) {
 		{ db }
 	);
 	addProposal(who, { discussionId: thread.id, body }, { db });
-	return freeze(
+	return freezeWholeSection(
 		who,
 		{
 			discussionId: thread.id,
@@ -83,7 +83,7 @@ function decide(who: Ctx, title: string, body: string) {
 			title,
 			type: 'strategic',
 			mechanism: 'consent'
-		} as Parameters<typeof freeze>[1],
+		} as Parameters<typeof freezeWholeSection>[1],
 		{ db }
 	);
 }
@@ -345,7 +345,7 @@ describe('an index write belongs to the transaction that caused it', () => {
 
 		try {
 			expect(() =>
-				freeze(
+				freezeWholeSection(
 					ana,
 					{
 						discussionId: thread.id,
@@ -353,7 +353,7 @@ describe('an index write belongs to the transaction that caused it', () => {
 						title: 'Spending authority',
 						type: 'strategic',
 						mechanism: 'consent'
-					} as Parameters<typeof freeze>[1],
+					} as Parameters<typeof freezeWholeSection>[1],
 					{ db }
 				)
 			).toThrow('index unavailable');

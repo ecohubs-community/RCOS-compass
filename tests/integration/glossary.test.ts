@@ -3,11 +3,11 @@ import type { Ctx } from '../../src/lib/server/auth/guard.js';
 import { newId } from '../../src/lib/server/db/id.js';
 import { setDbForTests, type Db } from '../../src/lib/server/db/index.js';
 import { communityStandard } from '../../src/lib/server/db/schema/tenancy.js';
-import { freeze } from '../../src/lib/server/services/decisions.js';
 import { addProposal, openDiscussion } from '../../src/lib/server/services/discussions.js';
 import { glossary, glossaryTerm } from '../../src/lib/server/services/glossary.js';
 import { getStandard } from '../../src/lib/server/standard/index.js';
 import { createTestDb } from '../support/db.js';
+import { freezeWholeSection } from '../support/freeze.js';
 import { makeCommunity, makeMembership, makeUser } from '../support/factories.js';
 
 /**
@@ -71,7 +71,7 @@ function adopt(body: string, ctx: Ctx = ana) {
 		{ db }
 	);
 	addProposal(ctx, { discussionId: thread.id, body }, { db });
-	return freeze(
+	return freezeWholeSection(
 		ctx,
 		{
 			discussionId: thread.id,
@@ -79,7 +79,7 @@ function adopt(body: string, ctx: Ctx = ana) {
 			title: 'What counts as common',
 			type: 'strategic',
 			mechanism: 'consent'
-		} as Parameters<typeof freeze>[1],
+		} as Parameters<typeof freezeWholeSection>[1],
 		{ db }
 	);
 }
@@ -94,7 +94,7 @@ describe('the standard beside the community', () => {
 	it('shows the standard alone, and says the community has not defined it', () => {
 		const found = entry();
 		expect(found.definition).toBe(TERM.i18n.en!.definition);
-		expect(found.ours).toBeNull();
+		expect(found.ours).toEqual([]);
 		// Not silence: a community reading this needs to know the gap is theirs to
 		// fill rather than that the page is broken.
 		expect(found.sectionKey).toBe(TERM.definedBy);
@@ -108,7 +108,7 @@ describe('the standard beside the community', () => {
 		const unmapped = glossary(ana, { db }).filter((term) => term.sectionKey === null);
 		expect(unmapped.length).toBeGreaterThan(0);
 		for (const term of unmapped) {
-			expect(term.ours).toBeNull();
+			expect(term.ours).toEqual([]);
 			expect(term.sectionTitle).toBeNull();
 		}
 	});
@@ -116,13 +116,13 @@ describe('the standard beside the community', () => {
 
 describe('nobody maintains it', () => {
 	it('changes when a definition is frozen, with no glossary to update', () => {
-		expect(entry().ours).toBeNull();
+		expect(entry().ours).toEqual([]);
 
 		adopt('Land and buildings are held in common by the whole circle.');
 
 		const found = entry();
-		expect(found.ours?.body).toBe('Land and buildings are held in common by the whole circle.');
-		expect(found.ours?.adoptedAt).toBe(NOW);
+		expect(found.ours[0]?.body).toBe('Land and buildings are held in common by the whole circle.');
+		expect(found.ours[0]?.adoptedAt).toBe(NOW);
 		// The standard's own definition is still there beside it, unchanged.
 		expect(found.definition).toBe(TERM.i18n.en!.definition);
 	});
@@ -133,22 +133,22 @@ describe('nobody maintains it', () => {
 
 		// One answer, and it is the live one. A stored glossary is what would show
 		// the old sentence here.
-		expect(entry().ours?.body).toBe(
+		expect(entry().ours.map((ours) => ours.body)).toEqual([
 			'Land, buildings and tools are held in common by the whole circle.'
-		);
+		]);
 	});
 
 	it('links to where it was decided rather than repeating it', () => {
 		adopt('Land and buildings are held in common by the whole circle.');
 		const found = entry();
-		expect(found.ours?.definitionId).toMatch(/.+/);
+		expect(found.ours[0]?.definitionId).toMatch(/.+/);
 	});
 
 	it('shows nothing of another community', () => {
 		const bo = seed('other-place');
 		adopt('Land and buildings are held in common by the whole circle.');
 
-		expect(entry(bo).ours).toBeNull();
+		expect(entry(bo).ours).toEqual([]);
 	});
 });
 

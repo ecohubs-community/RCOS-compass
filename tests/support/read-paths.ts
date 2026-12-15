@@ -166,7 +166,7 @@ export const READ_PATHS: ReadPath[] = [
 	{
 		name: 'definitions.bySection',
 		seed: (db, ctx) => seedDefinitions(db, ctx, 'standard'),
-		read: (audience, db) => [...definitionsBySection(audience, { db }).values()]
+		read: (audience, db) => [...definitionsBySection(audience, { db }).values()].flat()
 	},
 	{
 		name: 'definitions.get',
@@ -320,9 +320,9 @@ export const READ_PATHS: ReadPath[] = [
 			});
 		},
 		read: (audience, db) =>
-			glossary(audience, { db })
-				.filter((entry) => entry.ours)
-				.map((entry) => ({ id: entry.ours!.definitionId }))
+			glossary(audience, { db }).flatMap((entry) =>
+				entry.ours.map((ours) => ({ id: ours.definitionId }))
+			)
 	},
 	{
 		name: 'decisions.search',

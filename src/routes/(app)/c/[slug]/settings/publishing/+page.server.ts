@@ -4,7 +4,7 @@ import { ctxCan } from '#lib/server/auth/guard.ts';
 import { changeLog } from '#lib/server/db/schema/decisions.ts';
 import { getDb } from '#lib/server/db/index.ts';
 import { outwardClaim } from '#lib/server/services/claim.ts';
-import { answeredSections, standardViewFor } from '#lib/server/services/completeness.ts';
+import { standardViewFor } from '#lib/server/services/completeness.ts';
 import { definitionsBySection } from '#lib/server/services/definitions.ts';
 import {
 	publishAll,
@@ -37,23 +37,23 @@ export const load: PageServerLoad = ({ locals }) => {
 	 * spec is for.
 	 */
 	const standard = standardViewFor(db, ctx.community.id);
-	const answered = standard ? answeredSections(db, standard.row.id) : new Set<string>();
 	const bySection = definitionsBySection(ctx, { db });
 
 	const publishable = standard
 		? standard.view.artifacts
 				.map((artifact) => {
-					const sections = standard.view
+					// Every adopted definition, as `publishArtifact` publishes them: a text
+					// is the community's rule whether or not its section is finished.
+					const adopted = standard.view
 						.authoredSectionsOf(artifact.key)
-						.filter((section) => answered.has(section.key))
-						.map((section) => bySection.get(section.key))
-						.filter((row) => row !== undefined);
+						.flatMap((section) => bySection.get(section.key) ?? [])
+						.filter((row) => row.adoptedVersionId !== null);
 					return {
 						key: artifact.key,
 						title:
 							standard.view.localise(artifact.i18n, ctx.community.locale as 'en').value.title ??
 							artifact.key,
-						definitions: sections.map((row) => ({ id: row.id, visibility: row.visibility }))
+						definitions: adopted.map((row) => ({ id: row.id, visibility: row.visibility }))
 					};
 				})
 				.filter((artifact) => artifact.definitions.length > 0)

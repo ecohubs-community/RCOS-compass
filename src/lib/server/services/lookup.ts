@@ -9,7 +9,8 @@ import { document, passage } from '../db/schema/documents.js';
 import { getSearchIndex } from '../search/index.js';
 import { termsOf } from '../search/stop-words.js';
 import type { Searchable, SearchHit } from '../search/types.js';
-import { standardViewFor, answeredSections } from './completeness.js';
+import { standardViewFor } from './completeness.js';
+import { coverageByDefinition, definitionName, isAnswerable } from './section-definitions.js';
 import type { Audience } from '../auth/audience.js';
 
 import { definitionsBySection } from './definitions.js';
@@ -43,8 +44,12 @@ export type ClauseCitation = {
 	/** The section that answers it, and whether this community has. */
 	sectionKey: string | null;
 	sectionTitle: string | null;
-	definitionId: string | null;
+	/** The adopted definitions that answer this clause, which the reader may see. */
+	definitions: { definitionId: string; title: string }[];
+	/** By any adopted definition, one the reader may not see included. */
 	answered: boolean;
+	/** False for a clause that only explains something: there is nothing to decide. */
+	answerable: boolean;
 	/** How many of the searched-for words appear. The whole ranking. */
 	matched: number;
 };
@@ -113,7 +118,10 @@ function matchingClauses(
 	if (!standard || terms.length === 0) return [];
 
 	const locale = communityLocale(db, communityId);
-	const answered = answeredSections(db, standard.row.id);
+	// By clause, not by section: a section half answered has clauses nobody has
+	// answered, and calling those answered is the claim this product must not make.
+	const coverage = coverageByDefinition(db, standard.row.id);
+	const answered = new Set([...coverage.values()].flatMap((keys) => [...keys]));
 	// The clause list is the published standard and is the same for everybody.
 	// Which of them this community has *answered*, and with what, is not — so
 	// the definitions come through the filter.
@@ -139,7 +147,9 @@ function matchingClauses(
 
 	return scored.slice(0, limit).map(({ clause, text, matched }) => {
 		const section = clause.owner ? standard.view.section(clause.owner) : undefined;
-		const adopted = clause.owner ? definitions.get(clause.owner) : undefined;
+		const answering = (clause.owner ? (definitions.get(clause.owner) ?? []) : []).filter(
+			(row) => row.adoptedVersionId !== null && coverage.get(row.id)?.has(clause.key)
+		);
 		return {
 			key: clause.key,
 			ref: clause.ref,
@@ -147,8 +157,12 @@ function matchingClauses(
 			text,
 			sectionKey: clause.owner,
 			sectionTitle: section ? standard.view.localise(section.i18n, locale).value.title : null,
-			definitionId: adopted?.adoptedVersionId ? adopted.id : null,
-			answered: clause.owner ? answered.has(clause.owner) : false,
+			definitions: answering.map((row) => ({
+				definitionId: row.id,
+				title: definitionName(standard.view, row, locale)
+			})),
+			answered: answered.has(clause.key),
+			answerable: isAnswerable(clause),
 			matched
 		};
 	});

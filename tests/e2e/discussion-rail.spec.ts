@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { seed, seedWithProposal, signIn, visit } from './support.js';
+import { seed, seedWithProposal, signIn, tickEveryClause, visit } from './support.js';
 
 /**
  * The rail, and the thing it exists to make true: a response belongs to one
@@ -196,6 +196,7 @@ test.describe('freezing the version a community actually agreed on', () => {
 
 		// v1 has a round, so its mechanism is already known and shown as text.
 		await expect(form.locator('dl')).toContainText('consent');
+		await tickEveryClause(form);
 		await form.getByRole('button', { name: 'Record decision' }).click();
 
 		await expect(page).toHaveURL(new RegExp(`/c/${fixture.slug}/d/DEC-`));
@@ -211,6 +212,7 @@ test.describe('freezing the version a community actually agreed on', () => {
 		await page.getByRole('button', { name: 'Freeze v1' }).click();
 		const form = page.getByRole('dialog', { name: 'Freeze v1 into a decision' });
 		await form.getByLabel('Mechanism', { exact: true }).fill('consent');
+		await tickEveryClause(form);
 		await form.getByRole('button', { name: 'Record decision' }).click();
 		await expect(page).toHaveURL(new RegExp(`/c/${fixture.slug}/d/DEC-`));
 
@@ -486,6 +488,7 @@ test.describe('a question the community can move', () => {
 		await page.getByRole('button', { name: 'Freeze v1' }).click();
 		const form = page.getByRole('dialog', { name: 'Freeze v1 into a decision' });
 		await expect(form.getByLabel('Number present', { exact: true })).toHaveValue('2');
+		await tickEveryClause(form);
 		await form.getByRole('button', { name: 'Record decision' }).click();
 		await expect(page).toHaveURL(new RegExp(`/c/${fixture.slug}/d/DEC-`));
 	});

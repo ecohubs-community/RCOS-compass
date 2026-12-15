@@ -1,5 +1,5 @@
 import { getLogger } from '../logger.js';
-import type { RenderedArtifact } from './render-artifact.js';
+import { answersLine, openLine, type RenderedArtifact } from './render-artifact.js';
 import { isoDateIn } from '../../time/format.js';
 
 /**
@@ -86,7 +86,8 @@ export async function renderPdf(
  * loses its styling because a request failed is a worse artefact than a plain
  * one.
  */
-function printableHtml(artifacts: RenderedArtifact[], communityName: string): string {
+/** Exported so what a PDF says can be read without a browser to print it. */
+export function printableHtml(artifacts: RenderedArtifact[], communityName: string): string {
 	const escape = (value: string) =>
 		value.replace(
 			/[&<>"']/g,
@@ -99,14 +100,20 @@ function printableHtml(artifacts: RenderedArtifact[], communityName: string): st
 				.map((section) =>
 					[
 						`<h2>${escape(section.title)}</h2>`,
-						section.body
-							? `<p>${escape(section.body).replace(/\n{2,}/g, '</p><p>')}</p>`
-							: '<p class="none">Not yet decided by this community.</p>',
-						section.adopted
-							? `<p class="meta">Adopted ${
-									section.adopted.decisionRef ? `by ${escape(section.adopted.decisionRef)} ` : ''
-								}on ${isoDateIn(section.adopted.adoptedAt, artifact.timeZone)}</p>`
-							: ''
+						...section.answers.map((answer) => {
+							const answers = answersLine(answer.refs);
+							return [
+								answer.name ? `<h3>${escape(answer.name)}</h3>` : '',
+								`<p>${escape(answer.body).replace(/\n{2,}/g, '</p><p>')}</p>`,
+								`<p class="meta">${answers ? `${answers} · ` : ''}Adopted ${
+									answer.adopted.decisionRef ? `by ${escape(answer.adopted.decisionRef)} ` : ''
+								}on ${isoDateIn(answer.adopted.adoptedAt, artifact.timeZone)}</p>`
+							].join('');
+						}),
+						section.answers.length === 0
+							? '<p class="none">Not yet decided by this community.</p>'
+							: '',
+						section.open.length > 0 ? `<p class="none">${openLine(section.open)}</p>` : ''
 					].join('')
 				)
 				.join('');

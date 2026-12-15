@@ -10,7 +10,7 @@ import { setDbForTests, type Db } from '../../src/lib/server/db/index.js';
 import { DEFAULT_WEIGHTS } from '../../src/lib/server/db/schema/path.js';
 import { communityStandard } from '../../src/lib/server/db/schema/tenancy.js';
 import { getSearchIndex } from '../../src/lib/server/search/index.js';
-import { freeze, searchDecisions } from '../../src/lib/server/services/decisions.js';
+import { searchDecisions } from '../../src/lib/server/services/decisions.js';
 import { addProposal, openDiscussion } from '../../src/lib/server/services/discussions.js';
 import { glossary } from '../../src/lib/server/services/glossary.js';
 import { lookup } from '../../src/lib/server/services/lookup.js';
@@ -25,6 +25,7 @@ import { getRiskProfile, setRiskProfile } from '../../src/lib/server/services/ri
 import { rebuildSearchIndex } from '../../src/lib/server/services/search.js';
 import { getStandard } from '../../src/lib/server/standard/index.js';
 import { createTestDb } from '../support/db.js';
+import { freezeWholeSection } from '../support/freeze.js';
 import { makeCommunity, makeMembership, makeUser } from '../support/factories.js';
 
 /**
@@ -82,7 +83,7 @@ function fill(ctx: Ctx, body: string) {
 		{ db }
 	);
 	addProposal(ctx, { discussionId: thread.id, body }, { db });
-	const recorded = freeze(
+	const recorded = freezeWholeSection(
 		ctx,
 		{
 			discussionId: thread.id,
@@ -90,7 +91,7 @@ function fill(ctx: Ctx, body: string) {
 			title: 'What can we spend',
 			type: 'strategic',
 			mechanism: 'consent'
-		} as Parameters<typeof freeze>[1],
+		} as Parameters<typeof freezeWholeSection>[1],
 		{ db }
 	);
 	setRiskProfile(ctx, { holdsLand: true, sharedMoney: true, meets: 'online' }, { db });
@@ -135,7 +136,7 @@ describe("nothing of one community's path or search reaches another", () => {
 		// The glossary shows B the standard and none of A's words.
 		const theirs = glossary(bo, { db });
 		expect(theirs.length).toBe(view.glossary.length);
-		expect(theirs.every((term) => term.ours === null)).toBe(true);
+		expect(theirs.every((term) => term.ours.length === 0)).toBe(true);
 
 		// And nothing about the ordering A adopted.
 		expect(getRiskProfile(bo, { db })).toBeNull();

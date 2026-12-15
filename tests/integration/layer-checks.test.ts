@@ -12,6 +12,7 @@ import { outwardClaim } from '../../src/lib/server/services/claim.js';
 import { runSelfAudit, type AuditSnapshot } from '../../src/lib/server/services/self-audit.js';
 import { getStandard } from '../../src/lib/server/standard/index.js';
 import { createTestDb } from '../support/db.js';
+import { coverWholeSection } from '../support/freeze.js';
 import { catchRefusal } from '../support/errors.js';
 import { makeCommunity, makeMembership, makeUser } from '../support/factories.js';
 
@@ -105,6 +106,7 @@ function adopt(
 			supersedesVersionId: null
 		})
 		.run();
+	coverWholeSection(db, definitionId);
 	return definitionId;
 }
 

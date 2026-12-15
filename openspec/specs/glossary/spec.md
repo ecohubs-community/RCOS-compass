@@ -6,11 +6,16 @@ Covers the term list a community reads: how every term the standard defines is s
 ### Requirement: The glossary shows the standard's term beside the community's own
 
 Every term the standard defines MUST be listed with its own definition, and with
-the community's adopted definition where one exists.
+every adopted definition of the community for the term's section that the reader
+may read.
 
 #### Scenario: A community has defined a term
 - **WHEN** a community has an adopted definition for a term's section
 - **THEN** the glossary shows both, and says which is which
+
+#### Scenario: Two definitions for the term's section
+- **WHEN** the term's section has two adopted definitions
+- **THEN** both are shown, each linking to its own page
 
 #### Scenario: A community has not defined it
 - **WHEN** no adopted definition covers a term
@@ -44,3 +49,4 @@ comes from.
 #### Scenario: The community reads a term in the standard's own language
 - **WHEN** a community's locale is not English
 - **THEN** the standard's term and definition appear in that locale where the standard has one
+

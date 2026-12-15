@@ -24,7 +24,6 @@ import { inviteMember } from '../../src/lib/server/services/invitations.js';
 import { createDefinition } from '../../src/lib/server/services/definitions.js';
 import { addProposal, openDiscussion } from '../../src/lib/server/services/discussions.js';
 import { raiseObjection } from '../../src/lib/server/services/objections.js';
-import { freeze } from '../../src/lib/server/services/decisions.js';
 import { consentRoundProvider } from '../../src/lib/server/voting/consent-round.js';
 import { getStandard } from '../../src/lib/server/standard/index.js';
 import { newId } from '../../src/lib/server/db/id.js';
@@ -38,6 +37,7 @@ import {
 	passage as passageTable
 } from '../../src/lib/server/db/schema/documents.js';
 import { createTestDb } from '../support/db.js';
+import { freezeWholeSection } from '../support/freeze.js';
 import { makeCommunity, makeMembership, makeUser } from '../support/factories.js';
 
 /**
@@ -158,7 +158,7 @@ beforeEach(() => {
 		{ db }
 	);
 	addProposal(ctxA, { discussionId: decidable.id, body: 'Members may leave.' }, { db });
-	const decisionInA = freeze(
+	const decisionInA = freezeWholeSection(
 		ctxA,
 		{
 			discussionId: decidable.id,

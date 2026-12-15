@@ -126,7 +126,7 @@ describe('every outward path this phase added', () => {
 		expect(publishedArtifacts(db, anonymousIn(bo.community.id))).toEqual([]);
 		expect(
 			renderArtifact(db, asSignedIn(bo), view.artifacts[0]!.key)?.sections.every(
-				(s) => s.body === null
+				(s) => s.answers.length === 0
 			)
 		).toBe(true);
 		expect(
@@ -145,7 +145,7 @@ describe('every outward path this phase added', () => {
 		// Adopted but not published: the public surface has nothing.
 		expect(publishedArtifacts(db, anonymousIn(ana.community.id))).toEqual([]);
 		const before = renderArtifact(db, anonymousIn(ana.community.id), view.artifacts[0]!.key);
-		expect(before?.sections.every((section) => section.body === null)).toBe(true);
+		expect(before?.sections.every((section) => section.answers.length === 0)).toBe(true);
 
 		publish(ana, { type: 'definition', id }, { db });
 

@@ -15,6 +15,7 @@ import {
 } from '../../src/lib/server/services/risk-profile.js';
 import { getStandard } from '../../src/lib/server/standard/index.js';
 import { createTestDb } from '../support/db.js';
+import { coverWholeSection } from '../support/freeze.js';
 import { makeCommunity, makeMembership, makeUser } from '../support/factories.js';
 
 /**
@@ -243,6 +244,7 @@ describe('each input moves the order on its own', () => {
 				supersedesVersionId: null
 			})
 			.run();
+		coverWholeSection(db, definitionId);
 
 		const after = path(ana, { db });
 		const item = after.find((row) => row.sectionKey === unwritten)!;

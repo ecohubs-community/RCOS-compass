@@ -16,14 +16,20 @@ import { fail } from '@sveltejs/kit';
 import { aiAvailability } from '#lib/server/ai/run.ts';
 import { lintWithAssist } from '#lib/server/services/linting.ts';
 import type { Actions, PageServerLoad } from './$types';
-import { guideFor, requirementFor } from '#lib/server/services/requirement.ts';
+import { guideFor, obligationOf, requirementFor } from '#lib/server/services/requirement.ts';
 import {
 	definitionVersions,
 	discussionsForDefinition,
 	evidenceForDefinition,
 	localDefinitionContext,
-	relatedDefinitions
+	relatedDefinitions,
+	sectionNeighbours
 } from '#lib/server/services/provenance.ts';
+import {
+	coverageByDefinition,
+	definitionName,
+	refsAnswered
+} from '#lib/server/services/section-definitions.ts';
 import { definitionStatus } from '#lib/shared/definition-status.ts';
 
 /**
@@ -80,17 +86,22 @@ export const load: PageServerLoad = ({ locals, params }) => {
 	);
 	const requirement =
 		section && standard ? requirementFor(standard.view, section.key, ctx.community.locale) : null;
-	/** The strongest word among the clauses it answers: MUST over SHOULD over MAY. */
-	const obligation =
-		(['MUST', 'SHOULD', 'MAY'] as const).find((word) =>
-			requirement?.clauses.some((clause) => clause.owned && clause.normativity === word)
-		) ?? null;
+	/** The clauses it is recorded as answering; null until something is adopted. */
+	const answered =
+		standard && found.adoptedVersionId
+			? (coverageByDefinition(db, standard.row.id).get(found.id) ?? new Set<string>())
+			: null;
+	const obligation = obligationOf(requirement, answered);
 
 	return {
 		definition: {
 			id: found.id,
 			scope: found.scope,
-			title: localised?.title ?? found.title ?? 'Untitled',
+			title: definitionName(standard?.view ?? null, found, ctx.community.locale),
+			/** The section it answers, when its own name is not the section's. */
+			section: found.title ? (localised?.title ?? null) : null,
+			/** The clauses it is recorded as answering, once something is adopted. */
+			answers: standard && answered ? refsAnswered(standard.view, answered) : [],
 			provisional: found.provisional,
 			adopted: found.adoptedVersionId !== null,
 			reviewDueAt: found.reviewDueAt?.getTime() ?? null,
@@ -115,13 +126,22 @@ export const load: PageServerLoad = ({ locals, params }) => {
 		/** "How we got here", each from its own read. */
 		provenance: {
 			discussions,
-			/** The thread a new version would be proposed in: the open one, newest first. */
 			/**
 			 * Where a change would be proposed: the newest thread still in use. A
 			 * thread stays open for the next version after a freeze (its status reads
 			 * `frozen`), so a frozen one counts; only an abandoned one does not.
+			 *
+			 * Once something is adopted, only a thread linked to this definition: a
+			 * freeze in any other would ask whether to add another one, which is not
+			 * what "Propose change" said.
 			 */
-			openDiscussion: discussions.find((thread) => thread.status !== 'abandoned') ?? null,
+			openDiscussion:
+				discussions.find(
+					(thread) =>
+						thread.status !== 'abandoned' && (thread.linked || found.adoptedVersionId === null)
+				) ?? null,
+			/** The section's other definitions the reader may see. */
+			neighbours: sectionNeighbours(ctx, params.id, { db }),
 			versions,
 			related: relatedDefinitions(ctx, params.id, { db }),
 			evidence: evidenceForDefinition(ctx, params.id, { db })

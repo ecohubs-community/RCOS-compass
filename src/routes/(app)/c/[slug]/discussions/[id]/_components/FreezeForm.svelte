@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { tick } from 'svelte';
+	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
 	import { enhance } from '#lib/enhance.ts';
 	import Button from '#lib/components/ui/Button.svelte';
 	import HelpTip from '#lib/components/ui/HelpTip.svelte';
@@ -8,6 +10,7 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import IconGavel from '~icons/tabler/gavel';
 	import IconPencil from '~icons/tabler/pencil';
+	import FreezeAnswers from './FreezeAnswers.svelte';
 	import PassChecklist from './PassChecklist.svelte';
 	import type { PageData } from '../$types';
 
@@ -95,19 +98,29 @@
 	method="POST"
 	action="?/freeze"
 	class="flex min-h-0 flex-1 flex-col"
-	use:enhance
+	use:enhance={() =>
+		async ({ result, update }) => {
+			// A refusal can mean the section changed under the open form — somebody
+			// else adopted a first definition. What it has to ask then is on the
+			// server, so it is read again; what was typed stays. At the version the
+			// form is for: the address may name none, and then a proposal made in the
+			// meantime would take its place under the steward's hands. Before
+			// `update`, because going anywhere clears the refusal. Only where the form
+			// can still be sent: once this proposal is recorded (409), reading the
+			// page again would close the form, and the reason with it.
+			if (result.type === 'failure' && result.status === 400) {
+				const here = new URL(page.url.href);
+				here.searchParams.set('v', String(proposal.version));
+				await goto(here, { replace: true, reset: false, refreshAll: true });
+			}
+			await update();
+		}}
 	aria-labelledby="freeze-heading"
 >
 	<div class="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
 		<p class="text-fg-muted text-meta">
-			{data.requirement
-				? `${data.requirement.title} · ${data.requirement.clauses
-						.filter((clause) => clause.owned)
-						.map((clause) => `§${clause.ref}`)
-						.join(' ')}`.trim()
-				: 'No clause'} · v{proposal.version} of {data.versions.length}, as written on {day(
-				proposal.createdAt
-			)}
+			{data.requirement?.title ?? 'No clause'} · v{proposal.version} of {data.versions.length}, as
+			written on {day(proposal.createdAt)}
 		</p>
 
 		{#if data.laterVersion}
@@ -143,6 +156,10 @@
 		<input type="hidden" name="idempotencyKey" value={data.idempotencyKey} />
 		<!-- The version the steward read, carried to the record. -->
 		<input type="hidden" name="proposalPostId" value={proposal.id} />
+
+		{#if data.freezeOptions}
+			<FreezeAnswers options={data.freezeOptions} {hydrated} />
+		{/if}
 
 		{#if !editing}
 			<!--

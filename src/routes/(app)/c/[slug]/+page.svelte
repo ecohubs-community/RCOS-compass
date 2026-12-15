@@ -3,6 +3,7 @@
 	import { links } from '#lib/links.ts';
 	import StatusChip from '#lib/components/ui/StatusChip.svelte';
 	import HelpTip from '#lib/components/ui/HelpTip.svelte';
+	import OpenClauses from '#lib/components/ui/OpenClauses.svelte';
 	import CitedClauses from '#lib/components/ui/CitedClauses.svelte';
 	import { buttonClass } from '#lib/components/ui/Button.svelte';
 	import * as m from '#lib/paraglide/messages.js';
@@ -202,6 +203,12 @@
 								cites={item.cites}
 								hrefFor={(ref) => links.clause(slug, ref)}
 								class="text-meta mt-1"
+							/>
+							<OpenClauses
+								label={m.section_still_open()}
+								refs={item.stillOpen}
+								hrefFor={(ref) => links.clause(slug, ref)}
+								class="text-fg-secondary text-meta mt-1"
 							/>
 						</div>
 						<div class="flex flex-none items-center gap-2">

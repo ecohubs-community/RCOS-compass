@@ -28,7 +28,7 @@ export const load: PageServerLoad = async ({ params, parent, setHeaders }) => {
 	if (!standard?.view.artifact(params.artifact)) error(404, 'Not found');
 
 	const rendered = renderArtifact(db, audience, params.artifact);
-	const published = (rendered?.sections ?? []).some((section) => section.body !== null);
+	const published = (rendered?.sections ?? []).some((section) => section.answers.length > 0);
 
 	if (!published) {
 		// Was it ever public? Only `first_published_at` knows.
@@ -77,7 +77,10 @@ export const load: PageServerLoad = async ({ params, parent, setHeaders }) => {
 			...rendered!,
 			sections: rendered!.sections.map((section) => ({
 				...section,
-				blocks: section.body ? parseMarkdown(section.body) : null
+				answers: section.answers.map((answer) => ({
+					...answer,
+					blocks: parseMarkdown(answer.body)
+				}))
 			})),
 			localAdditions: rendered!.localAdditions.map((addition) => ({
 				...addition,

@@ -8,6 +8,7 @@ import { community } from '../db/schema/tenancy.js';
 import { getSearchIndex } from '../search/index.js';
 import { standardViewFor } from './completeness.js';
 import { communityLocale } from './community-locale.js';
+import { definitionName } from './section-definitions.js';
 
 /**
  * What goes into the index, and when.
@@ -80,9 +81,10 @@ export function indexDefinition(db: Db, communityId: string, definitionId: strin
 /**
  * What a member would call this definition.
  *
- * A local definition names itself. A standard one takes the section's title, in
- * the community's own locale — "Ausgabenbefugnis" is what a German community
- * would type, and the section key would match nothing anybody says out loud.
+ * A local definition names itself, and so does every definition of a section after
+ * the first. The first takes the section's title, in the community's own locale —
+ * "Ausgabenbefugnis" is what a German community would type, and the section key
+ * would match nothing anybody says out loud.
  */
 export function definitionTitle(
 	db: Db,
@@ -91,12 +93,11 @@ export function definitionTitle(
 ): string {
 	if (row.title) return row.title;
 	if (!row.sectionKey) return '';
-
-	const standard = standardViewFor(db, communityId);
-	const section = standard?.view.section(row.sectionKey);
-	if (!section) return row.sectionKey;
-
-	return standard!.view.localise(section.i18n, communityLocale(db, communityId)).value.title;
+	return definitionName(
+		standardViewFor(db, communityId)?.view ?? null,
+		row,
+		communityLocale(db, communityId)
+	);
 }
 
 /**

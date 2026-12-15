@@ -241,33 +241,50 @@ describe('a local definition hangs from exactly one thing', () => {
 	});
 });
 
-describe('a clause is answered once', () => {
-	it('refuses two definitions covering one clause', () => {
+describe('who answers a clause', () => {
+	it('lets two definitions answer one clause, and one definition only once', () => {
 		const a = standardDefinition('purpose-charter.primary-purpose');
-		const b = standardDefinition('scope-declaration.in-scope-assets');
+		const b = {
+			...standardDefinition('purpose-charter.primary-purpose'),
+			title: 'What we are for'
+		};
 		db.insert(definition).values([a, b]).run();
-
-		db.insert(clauseCoverage)
-			.values({
-				communityId,
-				communityStandardId: standardId,
-				clauseKey: '2.1.5',
-				definitionId: a.id
-			})
-			.run();
-
-		// docs/03 §4: an auditor asking "where did you define this?" gets one answer.
-		expect(() =>
+		const cover = (definitionId: string) =>
 			db
 				.insert(clauseCoverage)
 				.values({
 					communityId,
 					communityStandardId: standardId,
 					clauseKey: '2.1.5',
-					definitionId: b.id
+					definitionId
+				})
+				.run();
+
+		cover(a.id);
+		// `definitions-answer-clauses` D1: two rules can both be the answer.
+		expect(() => cover(b.id)).not.toThrow();
+		// The same one twice would count nothing new, and is a write gone wrong.
+		expect(() => cover(a.id)).toThrow(/UNIQUE/i);
+	});
+
+	it('keeps the definitions of one section apart by name', () => {
+		const section = 'purpose-charter.primary-purpose';
+		const named = (title: string | null) => ({ ...standardDefinition(section), title });
+		db.insert(definition)
+			.values([named(null), named('What we are for'), named('What we are not')])
+			.run();
+		expect(() => db.insert(definition).values(named(null)).run()).toThrow(/UNIQUE/i);
+		expect(() => db.insert(definition).values(named('What we are for')).run()).toThrow(/UNIQUE/i);
+		// The same name somewhere else is nobody's confusion.
+		expect(() =>
+			db
+				.insert(definition)
+				.values({
+					...standardDefinition('scope-declaration.in-scope-assets'),
+					title: 'What we are for'
 				})
 				.run()
-		).toThrow(/UNIQUE/i);
+		).not.toThrow();
 	});
 
 	it('lets one definition cover several clauses', () => {

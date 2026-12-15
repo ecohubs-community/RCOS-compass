@@ -15,6 +15,7 @@ import {
 } from '../db/schema/documents.js';
 import { MAX_PARTS } from '../../shared/excerpt.js';
 import { claimQuote, partsOf } from './evidence-parts.js';
+import { coverageByDefinition, groupBySection } from './section-definitions.js';
 import { definition, definitionDraft } from '../db/schema/definitions.js';
 import { activeStandardView } from './completeness.js';
 import { getDefinition } from './definitions.js';
@@ -652,12 +653,14 @@ export type DefinitionMade =
 /**
  * The community's own words, on their way to becoming binding.
  *
- * Three cases, decided by what already exists for the clause's section:
- * no definition — create one and fill its draft; a definition whose draft is
- * still empty and unadopted — fill that; anything already written or adopted —
- * open a discussion with the passage as its first proposal, which is the P3 path
- * for changing what a community has said. Adopted text changes by decision,
- * never by upload.
+ * Decided by what already exists for the clause's section: no definition — create
+ * one and fill its draft; a definition nobody adopted whose draft is still empty
+ * — fill that; a definition about this clause, adopted or being written — open a
+ * discussion on it with the passage as its first proposal, which is the P3 path
+ * for changing what a community has said; definitions that answer other clauses
+ * only — open a discussion on the clause itself, and whoever freezes it says
+ * whether it is a further definition or a new version. Adopted text changes by
+ * decision, never by upload.
  */
 export function turnIntoDefinition(
 	ctx: Ctx,
@@ -692,16 +695,26 @@ export function turnIntoDefinition(
 	}
 	const sectionKey = clause.owner;
 
-	const existing = db
-		.select()
-		.from(definition)
-		.where(
-			and(
-				eq(definition.communityStandardId, standard.row.id),
-				eq(definition.sectionKey, sectionKey)
-			)
-		)
-		.get();
+	const coverage = coverageByDefinition(db, standard.row.id);
+	const inSection =
+		groupBySection(
+			standard.view,
+			db
+				.select()
+				.from(definition)
+				.where(
+					and(
+						eq(definition.communityStandardId, standard.row.id),
+						eq(definition.sectionKey, sectionKey)
+					)
+				)
+				.all(),
+			coverage
+		).get(sectionKey) ?? [];
+	// The one that answers the clause already, else one still being written.
+	const existing =
+		inSection.find((row) => coverage.get(row.id)?.has(clause.key)) ??
+		inSection.find((row) => row.adoptedVersionId === null);
 
 	const recordSource = (tx: Db, definitionId: string) => {
 		tx.insert(definitionSource)
@@ -718,7 +731,7 @@ export function turnIntoDefinition(
 			.run();
 	};
 
-	if (!existing) {
+	if (inSection.length === 0) {
 		return db.transaction((tx) => {
 			const id = newId();
 			tx.insert(definition)
@@ -759,13 +772,11 @@ export function turnIntoDefinition(
 		});
 	}
 
-	const draft = db
-		.select()
-		.from(definitionDraft)
-		.where(eq(definitionDraft.definitionId, existing.id))
-		.get();
+	const draft = existing
+		? db.select().from(definitionDraft).where(eq(definitionDraft.definitionId, existing.id)).get()
+		: undefined;
 
-	if (!existing.adoptedVersionId && draft && draft.body.trim() === '') {
+	if (existing && !existing.adoptedVersionId && draft && draft.body.trim() === '') {
 		// An empty draft is a section somebody opened and never started. Filling
 		// it loses nothing; the token rotates so an editor mid-load finds out.
 		db.transaction((tx) => {
@@ -789,7 +800,9 @@ export function turnIntoDefinition(
 		ctx,
 		{
 			title: `From our own documents: ${standard.view.localise(standard.view.section(sectionKey)!.i18n, 'en').value.title}`,
-			about: { kind: 'definition', definitionId: existing.id }
+			about: existing
+				? { kind: 'definition', definitionId: existing.id }
+				: { kind: 'section', sectionKey, clauseKey: clause.key }
 		},
 		{ db }
 	);

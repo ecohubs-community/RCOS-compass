@@ -87,6 +87,16 @@ export const FREEZE_HELP = {
 		m.help_freeze_attendees_what,
 		m.help_freeze_attendees_why
 	),
+	freeze_answers: translated(
+		m.help_freeze_answers_title,
+		m.help_freeze_answers_what,
+		m.help_freeze_answers_why
+	),
+	freeze_target: translated(
+		m.help_freeze_target_title,
+		m.help_freeze_target_what,
+		m.help_freeze_target_why
+	),
 	freeze_review: translated(
 		m.help_freeze_review_title,
 		m.help_freeze_review_what,

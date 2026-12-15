@@ -4,7 +4,6 @@ import { requirePermission, requireWritableCommunity, type Ctx } from '../auth/g
 import { getDb, type Db } from '../db/index.js';
 import { newId } from '../db/id.js';
 import { changeLog } from '../db/schema/decisions.js';
-import { discussion } from '../db/schema/discussions.js';
 import { evidence } from '../db/schema/documents.js';
 import {
 	DEFAULT_WEIGHTS,
@@ -15,7 +14,6 @@ import {
 } from '../db/schema/path.js';
 import type { StandardView } from '../standard/index.js';
 import { raisedSections } from './risk-profile.js';
-import { sectionOf } from './completeness.js';
 
 /**
  * The ordering, as four numbers a community can see and argue with.
@@ -85,7 +83,7 @@ export type OrderingInputs = {
 	maxClauses: number;
 	answered: ReadonlySet<string>;
 	raised: ReadonlyMap<string, number>;
-	/** Sections with an open thread, through `sectionOf` — as the Path matches them. */
+	/** Sections with an open thread on what they still have to decide (`openWork`). */
 	openThreads: ReadonlySet<string>;
 	confirmedEvidence: ReadonlySet<string>;
 	/** Answered sections whose own dependencies name this one. */
@@ -120,10 +118,12 @@ export function gatherInputs(
 	db: Db,
 	communityId: string,
 	view: StandardView,
-	answered: ReadonlySet<string>,
+	/** Both worked out by the Path, so the order and the list read one answer. */
+	progress: { answered: ReadonlySet<string>; openThreads: ReadonlySet<string> },
 	weights: Weights,
 	profile: Parameters<typeof raisedSections>[0]
 ): OrderingInputs {
+	const { answered, openThreads } = progress;
 	const layers = new Set(view.artifacts.map((artifact) => artifact.layer)).size;
 	const maxBlockers = maxDependsOn(view);
 
@@ -133,16 +133,6 @@ export function gatherInputs(
 		clausesByOwner.set(clause.owner, [...(clausesByOwner.get(clause.owner) ?? []), clause.key]);
 	}
 	const maxClauses = Math.max(1, ...[...clausesByOwner.values()].map((keys) => keys.length));
-
-	const openThreads = new Set(
-		db
-			.select({ sectionKey: discussion.sectionKey, clauseKey: discussion.clauseKey })
-			.from(discussion)
-			.where(and(eq(discussion.communityId, communityId), eq(discussion.status, 'open')))
-			.all()
-			.map((row) => sectionOf(view, row))
-			.filter((key): key is string => key !== null)
-	);
 
 	/**
 	 * Confirmed evidence only. A *suggestion* is a model's guess and moves
@@ -190,12 +180,12 @@ export function gatherInputs(
 	};
 }
 
-/** Clause keys a section owns, and whether any of them carries confirmed evidence. */
 type SectionFacts = {
 	sectionKey: string;
 	layer: number | null;
 	blocking: string[];
-	ownedClauses: string[];
+	/** The required clauses nobody has answered; all it owns, while nothing is adopted. */
+	openClauses: string[];
 };
 
 export function score(facts: SectionFacts, inputs: OrderingInputs, view: StandardView): Scored {
@@ -226,8 +216,9 @@ export function score(facts: SectionFacts, inputs: OrderingInputs, view: Standar
 
 	// How much of the standard this holds up. Sections owning no countable clause
 	// score zero: they are real work, but nothing is measured against them.
-	const owned = facts.ownedClauses.length;
-	const severityValue = owned / maxClauses;
+	// What is already answered is not held up any more, so it does not count.
+	const open = facts.openClauses.length;
+	const severityValue = open / maxClauses;
 
 	/**
 	 * What the community told us about itself.
@@ -251,7 +242,7 @@ export function score(facts: SectionFacts, inputs: OrderingInputs, view: Standar
 	 * definition leaning on this one raises it hardest — they have already
 	 * committed to a rule that refers to a rule they have not written.
 	 */
-	const hasEvidence = facts.ownedClauses.some((key) => inputs.confirmedEvidence.has(key));
+	const hasEvidence = facts.openClauses.some((key) => inputs.confirmedEvidence.has(key));
 	const hasThread = inputs.openThreads.has(facts.sectionKey);
 	const leaners = inputs.referencedByAnswered.get(facts.sectionKey) ?? [];
 
@@ -282,7 +273,7 @@ export function score(facts: SectionFacts, inputs: OrderingInputs, view: Standar
 		severity: make(
 			severityValue,
 			weights.severity,
-			owned > 1 ? `it answers ${owned} required clauses of the standard` : null
+			open > 1 ? `it answers ${open} required clauses of the standard` : null
 		),
 		risk: make(riskValue, weights.risk, raises > 0 ? riskBecause(raises) : null),
 		attention: make(attentionValue, weights.attention, attentionBecause || null)

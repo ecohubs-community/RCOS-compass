@@ -4,7 +4,7 @@
 	let { data } = $props();
 	const slug = $derived(data.community.slug);
 
-	const defined = $derived(data.terms.filter((term) => term.ours !== null).length);
+	const defined = $derived(data.terms.filter((term) => term.ours.length > 0).length);
 	const definable = $derived(data.terms.filter((term) => term.sectionKey !== null).length);
 </script>
 

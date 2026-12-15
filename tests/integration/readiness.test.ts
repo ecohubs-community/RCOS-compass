@@ -1,6 +1,5 @@
 import { cpSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Ctx } from '../../src/lib/server/auth/guard.js';
 import { newId } from '../../src/lib/server/db/id.js';
@@ -14,10 +13,10 @@ import { communityStandard } from '../../src/lib/server/db/schema/tenancy.js';
 import { artifactProgress } from '../../src/lib/server/services/completeness.js';
 import { createDefinition } from '../../src/lib/server/services/definitions.js';
 import { addProposal, openDiscussion } from '../../src/lib/server/services/discussions.js';
-import { freeze } from '../../src/lib/server/services/decisions.js';
 import { allReadiness, compliance, readiness } from '../../src/lib/server/services/readiness.js';
 import { clearStandardViews, getStandard } from '../../src/lib/server/standard/index.js';
 import { createTestDb } from '../support/db.js';
+import { coverWholeSection, freezeWholeSection } from '../support/freeze.js';
 import { makeCommunity, makeMembership, makeUser } from '../support/factories.js';
 
 /**
@@ -89,7 +88,7 @@ function answer(clauseKey: string, at: number = NOW) {
 		{ db }
 	);
 	addProposal(who, { discussionId: opened.id, body: 'What we decided.' }, { db });
-	return freeze(
+	return freezeWholeSection(
 		who,
 		{
 			discussionId: opened.id,
@@ -239,7 +238,7 @@ describe('artifact completeness counts only authored sections', () => {
 		for (const section of authored.slice(0, -1)) {
 			const clause = core.countableClauses().find((c) => c.owner === section.key);
 			if (clause) answer(clause.key);
-			else db.insert(definition).values(standardDefinitionRow(section.key)).run();
+			else insertAnswer(section.key);
 		}
 
 		const partway = artifactProgress(ctx, artifact.key, { db });
@@ -250,7 +249,7 @@ describe('artifact completeness counts only authored sections', () => {
 	it('stays complete when local definitions are attached to it', () => {
 		const artifact = core.mandatoryArtifacts()[0]!;
 		for (const section of core.authoredSectionsOf(artifact.key)) {
-			db.insert(definition).values(standardDefinitionRow(section.key)).run();
+			insertAnswer(section.key);
 		}
 		expect(artifactProgress(ctx, artifact.key, { db }).complete).toBe(true);
 
@@ -267,9 +266,8 @@ describe('artifact completeness counts only authored sections', () => {
 	});
 });
 
-/** An adopted standard definition, without going the long way round a freeze. */
-function standardDefinitionRow(sectionKey: string) {
-	const versionId = newId();
+/** An adopted answer to a whole section, without going the long way round a freeze. */
+function insertAnswer(sectionKey: string, overrides: { provisional?: boolean } = {}) {
 	const id = newId();
 	db.insert(definition)
 		.values({
@@ -284,36 +282,17 @@ function standardDefinitionRow(sectionKey: string) {
 			attachKind: null,
 			attachRcosArtifactKey: null,
 			attachCommunityArtifactId: null,
-			adoptedVersionId: versionId,
+			adoptedVersionId: newId(),
 			openProposalId: null,
 			reviewDueAt: null,
-			provisional: false,
+			provisional: overrides.provisional ?? false,
 			createdBy: ctx.user.id,
 			createdAt: new Date(NOW),
 			updatedAt: new Date(NOW)
 		})
 		.run();
-	db.delete(definition).where(eq(definition.id, id)).run();
-	return {
-		id,
-		communityId: ctx.community.id,
-		scope: 'standard' as const,
-		communityStandardId: standardRowId,
-		sectionKey,
-		title: null,
-		layer: null,
-		purpose: null,
-		attachKind: null,
-		attachRcosArtifactKey: null,
-		attachCommunityArtifactId: null,
-		adoptedVersionId: versionId,
-		openProposalId: null,
-		reviewDueAt: null,
-		provisional: false,
-		createdBy: ctx.user.id,
-		createdAt: new Date(NOW),
-		updatedAt: new Date(NOW)
-	};
+	coverWholeSection(db, id);
+	return id;
 }
 
 describe('the outward claim is binary', () => {
@@ -331,9 +310,7 @@ describe('the outward claim is binary', () => {
 		// it had not agreed.
 		for (const artifact of core.mandatoryArtifacts()) {
 			for (const section of core.authoredSectionsOf(artifact.key)) {
-				db.insert(definition)
-					.values({ ...standardDefinitionRow(section.key), provisional: true })
-					.run();
+				insertAnswer(section.key, { provisional: true });
 			}
 		}
 
@@ -346,7 +323,7 @@ describe('the outward claim is binary', () => {
 	it('is true only when both hold', () => {
 		for (const artifact of core.mandatoryArtifacts()) {
 			for (const section of core.authoredSectionsOf(artifact.key)) {
-				db.insert(definition).values(standardDefinitionRow(section.key)).run();
+				insertAnswer(section.key);
 			}
 		}
 
@@ -357,7 +334,7 @@ describe('the outward claim is binary', () => {
 		// Every required section answered; the Purpose Charter's Non-Goals left out.
 		for (const artifact of core.mandatoryArtifacts()) {
 			for (const section of core.requiredSectionsOf(artifact.key)) {
-				db.insert(definition).values(standardDefinitionRow(section.key)).run();
+				insertAnswer(section.key);
 			}
 		}
 

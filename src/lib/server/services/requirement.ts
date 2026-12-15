@@ -157,6 +157,26 @@ export function requirementFor(
 }
 
 /**
+ * The strongest word among the clauses a definition answers: MUST over SHOULD
+ * over MAY. Before anything is adopted, among all its section owns — what a draft
+ * is for. After, only its own: a text answering one optional clause is not what
+ * the standard requires, whatever else its section asks.
+ */
+export function obligationOf(
+	requirement: Requirement | null,
+	answered: ReadonlySet<string> | null
+): 'MUST' | 'SHOULD' | 'MAY' | null {
+	const clauses = requirement?.clauses.filter((clause) =>
+		answered ? answered.has(clause.key) : clause.owned
+	);
+	return (
+		(['MUST', 'SHOULD', 'MAY'] as const).find((word) =>
+			clauses?.some((clause) => clause.normativity === word)
+		) ?? null
+	);
+}
+
+/**
  * What a proposal for a section should cover, and what an answer can look like.
  *
  * Unlike the requirement above, this is guidance, not normative text — so

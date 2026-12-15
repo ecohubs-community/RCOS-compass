@@ -20,7 +20,15 @@ import {
 import { changeLog } from '../db/schema/decisions.js';
 import { communityStandard } from '../db/schema/tenancy.js';
 import { indexDefinition } from './search.js';
-import { activeStandardView } from './completeness.js';
+import { activeStandardView, standardViewFor } from './completeness.js';
+import {
+	coverageByDefinition,
+	groupBySection,
+	nameInSection,
+	publicName
+} from './section-definitions.js';
+import { communityLocale } from './community-locale.js';
+import { getStandard } from '../standard/index.js';
 import { registerTenantService } from './registry.js';
 
 /**
@@ -82,6 +90,8 @@ export function getDefinition(
 export type CreateStandardDefinition = {
 	scope: 'standard';
 	sectionKey: string;
+	/** Needed for every definition of the section after the first. */
+	title?: string;
 };
 
 export type CreateLocalDefinition = {
@@ -128,9 +138,8 @@ export function createDefinition(
 		let values: typeof definition.$inferInsert;
 
 		if (input.scope === 'standard') {
-			// One answer per section. The partial unique index would refuse a second
-			// anyway; asking first means the member is handed the existing
-			// definition rather than an error about an index.
+			// The first definition of a section goes by the section's title; every
+			// further one needs a name a reader can tell it apart by.
 			const existing = tx
 				.select()
 				.from(definition)
@@ -140,17 +149,24 @@ export function createDefinition(
 						eq(definition.sectionKey, input.sectionKey)
 					)
 				)
-				.get();
-			if (existing) {
-				error(409, 'This section already has a definition. Open it and propose a change instead.');
-			}
+				.all();
+			const title =
+				existing.length === 0
+					? null
+					: nameInSection(
+							getStandard(standard.standardId, standard.version),
+							input.sectionKey,
+							existing,
+							input.title ?? '',
+							ctx.community.locale
+						);
 
 			values = {
 				...row,
 				scope: 'standard',
 				communityStandardId: standard.id,
 				sectionKey: input.sectionKey,
-				title: null,
+				title,
 				layer: null,
 				purpose: null,
 				attachKind: null,
@@ -451,11 +467,14 @@ export function adoptedElsewhere(
 	communityId: string,
 	exceptDefinitionId?: string
 ): { key: string; title: string; body: string }[] {
+	const view = standardViewFor(db, communityId)?.view ?? null;
+	const locale = communityLocale(db, communityId);
 	return db
 		.select({
 			id: definition.id,
 			sectionKey: definition.sectionKey,
 			title: definition.title,
+			visibility: definition.visibility,
 			body: definitionVersion.body
 		})
 		.from(definition)
@@ -465,9 +484,9 @@ export function adoptedElsewhere(
 		.filter((row) => row.id !== exceptDefinitionId)
 		.map((row) => ({
 			key: row.sectionKey ?? row.id,
-			// A standard definition takes its title from the section; when neither
-			// is set the finding still has to name something a reader recognises.
-			title: row.title ?? row.sectionKey ?? 'another adopted definition',
+			// The finding is read by whoever wrote the draft, who may not be allowed
+			// to read this one: a restricted definition goes by its section's title.
+			title: publicName(view, row, locale),
 			body: row.body
 		}));
 }
@@ -745,26 +764,34 @@ registerTenantService({
 		saveDraft(ctx, { definitionId: subjectId, editToken: 'not-a-token', body: 'x' })
 });
 
-/** Every standard definition this community holds, keyed by section. */
+/**
+ * Every standard definition this community holds that the reader may see, by
+ * section — a list, because a section can have several, in the order every
+ * surface shows them.
+ */
 export function definitionsBySection(
 	reader: Reader,
 	options: { db?: Db } = {}
-): Map<string, Definition> {
+): Map<string, Definition[]> {
 	const audience = requireRead(reader);
 	const db = options.db ?? getDb();
 
-	return new Map(
+	const standard = standardViewFor(db, communityOf(audience));
+	if (!standard) return new Map();
+
+	return groupBySection(
+		standard.view,
 		db
 			.select()
 			.from(definition)
 			.where(
 				and(
 					eq(definition.communityId, communityOf(audience)),
-					eq(definition.scope, 'standard'),
+					eq(definition.communityStandardId, standard.row.id),
 					visibleTo(audience, definition.visibility)
 				)
 			)
-			.all()
-			.map((row) => [row.sectionKey!, row])
+			.all(),
+		coverageByDefinition(db, standard.row.id)
 	);
 }
