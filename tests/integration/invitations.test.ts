@@ -4,7 +4,8 @@ import type { Ctx } from '../../src/lib/server/auth/guard.js';
 import { fixedClock } from '../../src/lib/server/clock.js';
 import type { Db } from '../../src/lib/server/db/index.js';
 import { setDbForTests } from '../../src/lib/server/db/index.js';
-import { invitation, membership } from '../../src/lib/server/db/schema/tenancy.js';
+import { community, invitation, membership } from '../../src/lib/server/db/schema/tenancy.js';
+import { invitationLocale } from '../../src/lib/server/http/resolve-tenant.js';
 import { auditEvent } from '../../src/lib/server/db/schema/tenancy.js';
 import {
 	INVITATION_TTL_MS,
@@ -167,6 +168,37 @@ describe('reading an invitation without consuming it', () => {
 
 	it('gives nothing away for a token that hashes to nothing', () => {
 		expect(look('not-a-real-token')).toEqual({ kind: 'unknown' });
+	});
+});
+
+describe('the language an invitation is read in', () => {
+	const at = (path: string) =>
+		invitationLocale(
+			{ url: new URL(path, 'http://localhost') } as Parameters<typeof invitationLocale>[0],
+			db,
+			clock
+		);
+
+	beforeEach(() => {
+		db.update(community).set({ locale: 'de' }).where(eq(community.id, ctx.community.id)).run();
+	});
+
+	it('is the community’s, from the hint the mailed link carries', () => {
+		expect(at(`/invitations/${invite().token}?c=valle-verde`)).toBe('de');
+	});
+
+	it('stays the community’s at the bare path, as after signing in', () => {
+		expect(at(`/invitations/${invite().token}`)).toBe('de');
+	});
+
+	it('is nobody’s for a link that names no open invitation', () => {
+		const { token } = invite();
+		clock.advance(INVITATION_TTL_MS);
+		expect(at(`/invitations/${token}`)).toBeNull();
+		expect(at('/invitations/no-such-token')).toBeNull();
+		// A truncated escape from a pasted link must not fail the hook.
+		expect(at('/invitations/%E0%A4%A')).toBeNull();
+		expect(at('/join/anything')).toBeNull();
 	});
 });
 

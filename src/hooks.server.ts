@@ -145,7 +145,7 @@ export const handle: Handle = async ({ event, resolve }) => {
 		event.locals.ctx?.community.locale ??
 			event.locals.community?.locale ??
 			publicLocale(event, db) ??
-			invitationLocale(event, db) ??
+			invitationLocale(event, db, systemClock) ??
 			joinLocale(event, db) ??
 			signInLocale(event) ??
 			baseLocale

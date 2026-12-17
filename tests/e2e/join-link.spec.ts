@@ -115,6 +115,32 @@ test.describe('the join link', () => {
 		await context.close();
 	});
 
+	test('someone with an account signs in and comes back to the link', async ({ page, browser }) => {
+		test.slow();
+		const { fixture, link } = await stewardWithLink(page);
+		const elsewhere = await seed(page);
+		const context = await browser.newContext();
+		const visitor = await context.newPage();
+
+		await visit(visitor, new URL(link).pathname);
+		await visitor.getByRole('link', { name: 'Sign in' }).click();
+		await expect(visitor).toHaveURL(/\/sign-in\?/);
+		await visitor.getByLabel('Email').fill(elsewhere.member.email);
+		await visitor.getByLabel('Password').fill(elsewhere.member.password);
+		await visitor.getByRole('button', { name: 'Sign in' }).click();
+
+		// Not their own community, where a sign-in with no destination lands.
+		await expect(visitor).toHaveURL(new URL(link).pathname);
+		await visitor.getByRole('button', { name: 'Ask to join' }).click();
+		// The request is saved before the steward looks for it.
+		await expect(visitor.getByRole('heading', { name: 'Waiting for a steward' })).toBeVisible();
+		await visit(page, `/c/${fixture.slug}/members`);
+		await expect(page.getByRole('region', { name: 'Asking to join' })).toContainText(
+			elsewhere.member.email
+		);
+		await context.close();
+	});
+
 	test('a declined request leaves nothing behind', async ({ page, browser }) => {
 		test.slow();
 		const { fixture, link } = await stewardWithLink(page);

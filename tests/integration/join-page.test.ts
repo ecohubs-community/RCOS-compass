@@ -14,11 +14,16 @@ import {
 } from '../../src/lib/server/mail/index.js';
 import { turnOffJoinLink, turnOnJoinLink } from '../../src/lib/server/services/join-link.js';
 import { hasPassword, setFirstPassword } from '../../src/lib/server/auth/join-account.js';
-import { actions } from '../../src/routes/(account)/join/[token]/+page.server.js';
-import { actions as invitationActions } from '../../src/routes/(account)/invitations/[token]/+page.server.js';
+import { safeRedirectTarget } from '../../src/lib/server/http/redirect-target.js';
+import { actions, load } from '../../src/routes/(account)/join/[token]/+page.server.js';
+import {
+	actions as invitationActions,
+	load as invitationLoad
+} from '../../src/routes/(account)/invitations/[token]/+page.server.js';
 import { inviteMember } from '../../src/lib/server/services/invitations.js';
 import { createTestDb } from '../support/db.js';
 import { makeCommunity, makeMembership, makeUser } from '../support/factories.js';
+import { inRequest } from '../support/request.js';
 
 /**
  * The join link's form, through the route's own action.
@@ -71,10 +76,16 @@ async function submit(fields: Record<string, string>, at = token) {
 		cookies: { get: () => undefined, set() {}, delete() {} }
 	};
 	// eslint-disable-next-line @typescript-eslint/no-explicit-any
-	return (actions.create as any)(event);
+	return inRequest(event, actions.create as any) as any;
 }
 
 const asking = (email: string) => ({ name: 'Marco', email });
+
+/**
+ * Where a mailed link lands. The library answers a link whose destination is not
+ * a path from the root with `INVALID_CALLBACK_URL` and a page of JSON.
+ */
+const callbackOf = (link: string) => new URL(link).searchParams.get('callbackURL');
 
 const accountOf = (email: string) => db.select().from(user).where(eq(user.email, email)).get();
 
@@ -92,7 +103,7 @@ describe('the join form', () => {
 		).toHaveLength(1);
 		expect(db.select().from(membership).where(eq(membership.userId, marco.id)).all()).toEqual([]);
 		expect(mail.sent.map((m) => m.subject)).toEqual(['Confirm your email address']);
-		expect(new URL(mail.sent[0]!.url!).searchParams.get('callbackURL')).toBe('/join');
+		expect(callbackOf(mail.sent[0]!.url!)).toBe('/join');
 	});
 
 	it('answers the same for an address with a verified account, and only mails a sign-in link', async () => {
@@ -104,6 +115,7 @@ describe('the join form', () => {
 		expect(db.select().from(user).where(eq(user.email, 'known@example.org')).all()).toHaveLength(1);
 		expect(db.select().from(joinRequest).all()).toEqual([]);
 		expect(mail.sent.map((m) => m.subject)).toEqual(['Your sign-in link']);
+		expect(callbackOf(mail.sent[0]!.url!)).toBe(`/join/${token}`);
 	});
 
 	it('answers the same for an account never verified, sends a fresh confirmation, and keeps one request', async () => {
@@ -120,6 +132,7 @@ describe('the join form', () => {
 		).toHaveLength(1);
 		expect(mail.sent.every((m) => m.subject === 'Confirm your email address')).toBe(true);
 		expect(mail.sent.length).toBeGreaterThan(0);
+		for (const { url } of mail.sent) expect(callbackOf(url!)).toBe('/join');
 	});
 
 	it('makes no account through a link that was turned off', async () => {
@@ -134,6 +147,34 @@ describe('the join form', () => {
 	it('ignores a password posted to it anyway', async () => {
 		await submit({ ...asking('sneaky@example.org'), password: 'chosen-by-somebody-else' });
 		expect(hasPassword(db, accountOf('sneaky@example.org')!.id)).toBe(false);
+	});
+});
+
+describe('the way back after signing in', () => {
+	/** What sign-in will do with the `redirectTo` this page's link carries. */
+	function destinationFrom(path: string, at: string, page: unknown) {
+		const event = { params: { token: at }, url: new URL(path, 'http://localhost'), locals: {} };
+		const data = inRequest(event, page as (e: unknown) => { signInHref: string });
+		const link = new URL(data.signInHref, event.url);
+		expect(link.pathname).toBe('/sign-in');
+		return safeRedirectTarget(link.searchParams.get('redirectTo'));
+	}
+
+	it('is the join link it was followed from', () => {
+		expect(destinationFrom(`/join/${token}`, token, load)).toBe(`/join/${token}`);
+	});
+
+	it('is nowhere a mangled invitation link can break the page', () => {
+		// `%2F` is a slash by the time it is a parameter, and `resolve` throws on one.
+		expect(destinationFrom('/invitations/x%2F', 'x/', invitationLoad)).toBe('/invitations/x%2F');
+	});
+
+	it('is the invitation it was followed from', () => {
+		makeUser(db, { email: 'known@example.org', verified: true });
+		const invited = inviteMember(steward, { email: 'known@example.org' }, { db }).token;
+		expect(destinationFrom(`/invitations/${invited}?c=valle-verde`, invited, invitationLoad)).toBe(
+			`/invitations/${invited}`
+		);
 	});
 });
 

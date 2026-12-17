@@ -11,8 +11,11 @@ import type { RequestHandler } from './$types';
  * join link's whole point is what runs *when* an address is verified, so the
  * spec has to follow a real link through the library's own `verify-email`
  * endpoint. The token is minted by the library's exported function with the
- * instance's secret — exactly what the mail would have held — and nothing here
- * marks anything verified itself.
+ * instance's secret, as the mail's is, and nothing here marks anything verified
+ * itself.
+ *
+ * The destination is the caller's choice, not the mail's. What a real mail
+ * carries is checked in `tests/integration/join-page.test.ts`.
  *
  * Gated on `ALLOW_TEST_ROUTES`, like the seed. It never exists in production.
  */
