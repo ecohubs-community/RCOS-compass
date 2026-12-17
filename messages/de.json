@@ -20,6 +20,8 @@
 	"sign_in_link_hint": "Kein Passwort? Gib deine E-Mail-Adresse ein und fordere stattdessen einen Link an.",
 	"sign_in_link_sent": "Schau in dein Postfach bei {email} nach einem Anmeldelink. Er funktioniert einmal und läuft bald ab.",
 	"sign_in_link_failed": "Dieser Anmeldelink ist abgelaufen oder wurde schon benutzt. Gib deine E-Mail-Adresse ein und fordere einen neuen an. Falls auch der neue nicht funktioniert, frag die Person, die dich eingeladen hat.",
+	"sign_in_link_busy": "Zu viele Anmeldelinks von deiner Verbindung haben in der letzten Minute nicht funktioniert. Dein Link ist noch nicht verbraucht. Warte eine Minute und öffne ihn dann noch einmal aus deiner E-Mail.",
+	"rate_limited": "Zu viele Anfragen. Versuch es in {minutes} Min. noch einmal.",
 	"sign_in_code_title": "Zwei-Faktor-Code",
 	"sign_in_code_heading": "Code eingeben",
 	"sign_in_code_intro": "Öffne deine Authenticator-App und gib den sechsstelligen Code ein, den sie für RCOS Compass anzeigt.",

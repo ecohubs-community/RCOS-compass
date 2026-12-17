@@ -23,6 +23,7 @@ import { erasePerson } from '#lib/server/services/erasure.ts';
 import { setPersonTimeZone, timeZoneChoices } from '#lib/server/services/time-zone.ts';
 import { passwordSchema, totpCodeSchema } from '#lib/shared/schemas/auth.ts';
 import { newPasswordSchema } from '#lib/shared/schemas/invitations.ts';
+import { readAddress } from './client-address.js';
 
 /**
  * The three panels about the person rather than the community — Account,
@@ -83,7 +84,7 @@ export const accountPanel = {
 			const audit = {
 				actorId: user.id,
 				actorEmail: user.email,
-				ip: event.getClientAddress(),
+				ip: readAddress(event.getClientAddress),
 				userAgent: event.request.headers.get('user-agent')
 			};
 
@@ -250,7 +251,7 @@ export const twoFactorPanel = {
 				action: 'auth.two_factor.enrolled',
 				actorId: user.id,
 				actorEmail: user.email,
-				ip: event.getClientAddress(),
+				ip: readAddress(event.getClientAddress),
 				userAgent: event.request.headers.get('user-agent')
 			});
 
@@ -280,7 +281,7 @@ export const twoFactorPanel = {
 				action: 'auth.two_factor.removed',
 				actorId: user.id,
 				actorEmail: user.email,
-				ip: event.getClientAddress(),
+				ip: readAddress(event.getClientAddress),
 				userAgent: event.request.headers.get('user-agent')
 			});
 

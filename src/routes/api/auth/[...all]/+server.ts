@@ -1,5 +1,6 @@
 import type { RequestHandler } from './$types';
 import { getAuth } from '#lib/server/auth/auth.ts';
+import { readAsRouted } from '#lib/server/http/auth-path.ts';
 
 /**
  * better-auth's own endpoints. docs/01-server-client-contract.md §2 allows this
@@ -15,22 +16,10 @@ import { getAuth } from '#lib/server/auth/auth.ts';
  */
 const CLOSED = /^\/api\/auth\/sign-up(\/|$)/;
 
-/**
- * Matched on the path as a router might read it — decoded, lower-cased,
- * slashes collapsed — so the door does not reopen the day the library starts
- * routing `/Sign-Up` or `//sign-up` the way it routes `/sign-up` today. A path
- * that will not even decode is refused with it.
- */
+/** A path that will not even decode is refused with it. */
 function isClosed(pathname: string): boolean {
-	try {
-		return CLOSED.test(
-			decodeURIComponent(pathname)
-				.toLowerCase()
-				.replace(/\/{2,}/g, '/')
-		);
-	} catch {
-		return true;
-	}
+	const path = readAsRouted(pathname);
+	return path === null || CLOSED.test(path);
 }
 
 const handler: RequestHandler = ({ request }) => {

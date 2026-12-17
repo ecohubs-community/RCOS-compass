@@ -50,6 +50,22 @@ export function checkRateLimit(
 	});
 }
 
+/**
+ * Take one back from the current window, for something that turned out not to be
+ * what is being limited. Never below zero: the window may have changed since.
+ */
+export function releaseRateLimit(
+	db: Db,
+	clock: Clock,
+	{ key, windowMs }: { key: string; windowMs: number }
+): void {
+	const windowStart = new Date(Math.floor(clock.now() / windowMs) * windowMs);
+	db.update(rateLimitBucket)
+		.set({ count: sql`max(${rateLimitBucket.count} - 1, 0)` })
+		.where(and(eq(rateLimitBucket.key, key), eq(rateLimitBucket.windowStart, windowStart)))
+		.run();
+}
+
 /** Housekeeping: drop windows that can no longer be consulted. */
 export function pruneRateLimits(db: Db, clock: Clock, olderThanMs: number): void {
 	db.delete(rateLimitBucket)

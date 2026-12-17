@@ -8,6 +8,7 @@ import { producedFile } from '#lib/server/db/schema/self-audit.ts';
 import { absolutePathOf } from '#lib/server/documents/storage.ts';
 import { recordAudit } from '#lib/server/services/audit.ts';
 import { verifyDownload } from '#lib/server/services/export.ts';
+import { readAddress } from '#lib/server/http/client-address.ts';
 import type { RequestHandler } from './$types';
 
 /**
@@ -61,7 +62,7 @@ export const GET: RequestHandler = ({ params, getClientAddress, request }) => {
 		actorId: null,
 		communityId: file.communityId,
 		target: file.id,
-		ip: getClientAddress(),
+		ip: readAddress(getClientAddress),
 		userAgent: request.headers.get('user-agent'),
 		meta: { filename: file.filename, bytes: onDisk.size, requestedBy: file.requestedBy }
 	});

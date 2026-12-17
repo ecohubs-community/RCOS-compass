@@ -14,6 +14,7 @@ import { user } from '#lib/server/db/schema/auth.ts';
 import { hasPassword, setFirstPassword } from '#lib/server/auth/join-account.ts';
 import { recordAudit } from '#lib/server/services/audit.ts';
 import { noteVerifiedJoinRequests } from '#lib/server/services/join-requests.ts';
+import { readAddress } from '#lib/server/http/client-address.ts';
 import {
 	INVITATION_TTL_MS,
 	acceptInvitation,
@@ -237,7 +238,7 @@ export const actions: Actions = {
 				action: 'account.created',
 				actorId: account.id,
 				actorEmail: account.email,
-				ip: event.getClientAddress(),
+				ip: readAddress(event.getClientAddress),
 				userAgent: event.request.headers.get('user-agent'),
 				meta: { via: 'invitation' }
 			});

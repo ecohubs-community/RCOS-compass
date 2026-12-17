@@ -117,6 +117,16 @@ export function createAuth(db: Db = getDb()) {
 			}
 		},
 
+		/**
+		 * Off: `rateLimitRequest` is the one limiter, and every request to the
+		 * library's endpoints passes it first (`hooks.server.ts`).
+		 *
+		 * The library's would read the address from `X-Forwarded-For` itself, by
+		 * rules of its own, and count everybody as one person when it cannot. It
+		 * also counts links that worked, and answers the sixth with bare JSON.
+		 */
+		rateLimit: { enabled: false },
+
 		session: {
 			// Rolling 30 days, and an absolute ceiling so a session cannot live
 			// forever on activity alone.

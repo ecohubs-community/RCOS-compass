@@ -56,7 +56,7 @@ which replaces the span in place and records that it did.
 | Table | Holds | Why | Retention |
 |---|---|---|---|
 | `audit_event` | `actor_id`, `actor_email`, `ip`, `user_agent` | The security and administrative record: sign-in failures, role changes, exports, every admin act | **Kept for the life of the instance.** Erasure clears `actor_email` on that person's events; the id, the IP and the action stay. Shortening this is a security decision as much as a privacy one, and it has not been taken — see §5 |
-| `rate_limit_bucket` | the client address, inside a key like `login:ip:203.0.113.4` | To stop credential guessing | Windows expire and are swept; nothing is kept beyond the window |
+| `rate_limit_bucket` | the client address, inside a key like `auth:ip:203.0.113.4` | To stop credential guessing | Windows expire and are swept; nothing is kept beyond the window |
 | `error_report` | scrubbed message, route, request id, community | To make failures visible to an operator | 30 days |
 | `mail_failure` | message kind, community, what it was for | To make delivery failures visible | 30 days. **Never the recipient's address** |
 | `funnel_event` | community, milestone, time | To answer "does onboarding work" | Kept. No member, no path, no session — one row per community per milestone, enforced by a unique index |

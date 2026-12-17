@@ -85,7 +85,7 @@ describe('a sign-in link that no longer works', () => {
 		};
 	}
 	const open = (url: URL) =>
-		(load as unknown as (event: unknown) => { redirectTo: string; linkFailed: boolean })({
+		(load as unknown as (event: unknown) => { redirectTo: string; linkProblem: string | null })({
 			url,
 			locals: { user: null }
 		});
@@ -108,7 +108,7 @@ describe('a sign-in link that no longer works', () => {
 		expect(again.signedIn).toBe(false);
 		expect(again.landsOn.pathname).toBe('/sign-in');
 		const data = open(again.landsOn);
-		expect(data).toEqual({ redirectTo: '', linkFailed: true });
+		expect(data).toEqual({ redirectTo: '', linkProblem: 'failed' });
 	});
 
 	it('keeps where the person was going, whatever is in it', async () => {
@@ -122,7 +122,7 @@ describe('a sign-in link that no longer works', () => {
 		const late = await follow();
 
 		expect(late.landsOn.pathname).toBe('/sign-in');
-		expect(open(late.landsOn)).toEqual({ redirectTo: going, linkFailed: true });
+		expect(open(late.landsOn)).toEqual({ redirectTo: going, linkProblem: 'failed' });
 	});
 
 	it('says the same to an address with no account as to a used link', async () => {
@@ -138,10 +138,17 @@ describe('a sign-in link that no longer works', () => {
 		expect(open(unknown.landsOn)).toEqual(used);
 	});
 
+	it('is told apart from one that was never tried', () => {
+		expect(open(new URL('http://localhost/sign-in?busy'))).toEqual({
+			redirectTo: '',
+			linkProblem: 'busy'
+		});
+	});
+
 	it('is not mentioned on an ordinary visit', () => {
 		expect(open(new URL('http://localhost/sign-in'))).toEqual({
 			redirectTo: '',
-			linkFailed: false
+			linkProblem: null
 		});
 	});
 });

@@ -11,6 +11,7 @@ import { getDb, type Db } from '#lib/server/db/index.ts';
 import { user } from '#lib/server/db/schema/auth.ts';
 import { recordAudit } from '#lib/server/services/audit.ts';
 import { inspectJoinLink } from '#lib/server/services/join-link.ts';
+import { readAddress } from '#lib/server/http/client-address.ts';
 import {
 	joinQueueIsFull,
 	joinStatusOf,
@@ -166,7 +167,7 @@ export const actions: Actions = {
 					action: 'account.created',
 					actorId: account.id,
 					actorEmail: account.email,
-					ip: event.getClientAddress(),
+					ip: readAddress(event.getClientAddress),
 					userAgent: event.request.headers.get('user-agent'),
 					meta: { via: 'join_link' }
 				});

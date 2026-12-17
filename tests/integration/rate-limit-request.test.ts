@@ -62,6 +62,40 @@ describe('rate limiting a request', () => {
 		expect(await refusal!.text()).not.toContain('203.0.113.4');
 	});
 
+	const refusedWith = (extra: { acceptLanguage?: string; formAction?: boolean }) => {
+		const context = {
+			db,
+			clock,
+			pathname: '/sign-in',
+			method: 'POST',
+			clientAddress: '203.0.113.4',
+			limit: 100,
+			authLimit: 1,
+			requestId: 'req-1',
+			...extra
+		};
+		rateLimitRequest(context);
+		return rateLimitRequest(context)!;
+	};
+
+	it('says so in the reader’s language, and how long to wait', async () => {
+		const refusal = refusedWith({ acceptLanguage: 'de-AT,de;q=0.9' });
+		expect(refusal.headers.get('content-type')).toBe('text/plain; charset=utf-8');
+		expect(refusal.headers.get('content-language')).toBe('de');
+		expect(await refusal.text()).toBe('Zu viele Anfragen. Versuch es in 15 Min. noch einmal.');
+	});
+
+	it('answers a form the way the error page can show', async () => {
+		// `use:enhance` turns this shape into the application's own error page;
+		// anything else reaches the person as a bare status.
+		const refusal = refusedWith({ formAction: true });
+		expect(refusal.status).toBe(429);
+		expect(await refusal.json()).toEqual({
+			message: 'Too many requests. Try again in 15 min.',
+			requestId: 'req-1'
+		});
+	});
+
 	it('counts each client separately', () => {
 		for (let i = 0; i < 4; i += 1) request('/c/valle-verde', '203.0.113.4');
 		expect(request('/c/valle-verde', '198.51.100.7')).toBeNull();

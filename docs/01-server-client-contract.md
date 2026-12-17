@@ -133,8 +133,9 @@ In order: request id → security headers (CSP with nonce, `X-Frame-Options`,
 tenant resolution → route.
 
 Rate limits (per user, then per IP, sliding window in SQLite):
-auth attempts 10/15min, AI tasks 30/hour/community, uploads 20/hour/community,
-export 3/day/community, everything else 300/min.
+auth attempts 10/15min, failed sign-in links 5/min, AI tasks 30/hour/community, uploads 20/hour/community,
+export 3/day/community, everything else 300/min. An attempt that ends in a
+session is given back, so the two sign-in ceilings count what failed.
 
 ---
 

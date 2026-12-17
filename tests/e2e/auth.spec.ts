@@ -114,6 +114,30 @@ test.describe('a sign-in link that no longer works', () => {
 	});
 });
 
+test.describe('too many links that failed, from one connection', () => {
+	test('is a page to read, and nobody else is refused', async ({ page, browser }) => {
+		const { used } = await usedLink(page);
+		for (let i = 0; i < 5; i += 1) await page.goto(used);
+		await visit(page, used);
+
+		await expect(page).toHaveURL(/\/sign-in\?busy$/);
+		await expect(page.getByText('Your link has not been used up.')).toBeVisible();
+		const results = await new AxeBuilder({ page })
+			.withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+			.analyze();
+		expect(results.violations).toEqual([]);
+
+		const context = await browser.newContext({ locale: 'de-DE' });
+		const elsewhere = await context.newPage();
+		await fromOwnAddress(elsewhere);
+		await visit(elsewhere, used);
+		await expect(
+			elsewhere.getByText('Dieser Anmeldelink ist abgelaufen oder wurde schon benutzt.')
+		).toBeVisible();
+		await context.close();
+	});
+});
+
 test.describe('an account without an invitation or a join link', () => {
 	test('cannot be made through the library’s public sign-up', async ({ request }) => {
 		// The invitation page and a community's join link are the only places an

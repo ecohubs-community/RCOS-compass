@@ -5,7 +5,13 @@ import { getDb, initDatabase } from '#lib/server/db/index.ts';
 import { getLogger } from '#lib/server/logger.ts';
 import { securityHeaders } from '#lib/server/http/security-headers.ts';
 import { baseLocale, localeOf, withLocale } from '#lib/server/locale.ts';
-import { rateLimitRequest } from '#lib/server/http/rate-limit-request.ts';
+import { isShared, readAddress } from '#lib/server/http/client-address.ts';
+import {
+	isExemptFromRateLimit,
+	rateLimitRequest,
+	returnAttempt,
+	type RateLimitContext
+} from '#lib/server/http/rate-limit-request.ts';
 import { recordError } from '#lib/server/services/errors.ts';
 import { resolveActor } from '#lib/server/auth/session.ts';
 import { requirePlatformAdmin } from '#lib/server/auth/admin.ts';
@@ -64,18 +70,8 @@ if (!config.isTest) {
 	enqueueRereadIfNeeded(db, systemClock);
 }
 
-/**
- * Behind a proxy this needs ADDRESS_HEADER set for adapter-node; without it
- * SvelteKit throws rather than guessing. An unknown address shares one bucket,
- * which is the safe direction: it limits more, not less.
- */
-function clientAddress(event: Parameters<Handle>[0]['event']): string {
-	try {
-		return event.getClientAddress();
-	} catch {
-		return 'unknown';
-	}
-}
+/** Said once: it is about the deployment, not about the request that showed it. */
+let warnedOfSharedAddress = false;
 
 export const handle: Handle = async ({ event, resolve }) => {
 	// The request id is safe to show a user: it is how a bug report finds its
@@ -84,6 +80,20 @@ export const handle: Handle = async ({ event, resolve }) => {
 
 	event.locals.requestId = requestId;
 	event.locals.log = log.child({ requestId, route: event.route.id ?? event.url.pathname });
+
+	const address = readAddress(event.getClientAddress);
+	if (
+		config.isProduction &&
+		!warnedOfSharedAddress &&
+		isShared(address) &&
+		!isExemptFromRateLimit(event.url.pathname)
+	) {
+		warnedOfSharedAddress = true;
+		log.warn(
+			{ address },
+			'no client address: every visitor shares one rate limit. Behind a proxy, set ADDRESS_HEADER (README, Deployment)'
+		);
+	}
 
 	// Identity, before the tenant. The community is resolved per route from the
 	// URL (docs/04-security.md §2), never from anything the session carries.
@@ -100,18 +110,24 @@ export const handle: Handle = async ({ event, resolve }) => {
 		requirePlatformAdmin(event.locals.user, event.url.pathname);
 	}
 
-	const refusal = rateLimitRequest({
+	const arrivedAt = systemClock.now();
+	const limited: RateLimitContext = {
 		db,
-		clock: systemClock,
+		// One moment for the whole request, so an attempt is given back to the
+		// window it was counted in.
+		clock: { now: () => arrivedAt },
 		pathname: event.url.pathname,
 		method: event.request.method,
-		clientAddress: clientAddress(event),
+		clientAddress: address,
 		userId: event.locals.user?.id ?? null,
 		userAgent: event.request.headers.get('user-agent'),
+		acceptLanguage: event.request.headers.get('accept-language'),
+		formAction: event.request.headers.get('x-sveltekit-action') === 'true',
 		limit: config.REQUESTS_PER_MINUTE,
 		authLimit: config.AUTH_ATTEMPTS_PER_15MIN,
 		requestId
-	});
+	};
+	const refusal = rateLimitRequest(limited);
 	if (refusal) {
 		event.locals.log.warn({ path: event.url.pathname }, 'rate limited');
 		return refusal;
@@ -157,6 +173,8 @@ export const handle: Handle = async ({ event, resolve }) => {
 			transformPageChunk: ({ html }) => html.replace('%lang%', locale)
 		})
 	);
+	returnAttempt(limited, response);
+
 	// The same sign-in URL answers in more than one language, chosen by header.
 	if (/^\/sign-in(\/|$)/.test(event.url.pathname)) {
 		response.headers.append('vary', 'Accept-Language');
