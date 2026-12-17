@@ -61,7 +61,7 @@ function formError(message: string): Record<string, string> {
 	return { form: message };
 }
 
-export const load: PageServerLoad = ({ params, locals }) => {
+export const load: PageServerLoad = ({ params, locals, url }) => {
 	const db = getDb();
 	const view = inspectInvitation(db, systemClock, params.token);
 
@@ -83,10 +83,12 @@ export const load: PageServerLoad = ({ params, locals }) => {
 		view,
 		hasAccount,
 		signedInAs: locals.user?.email ?? null,
-		/** Back to this exact invitation once they have signed in. */
-		signInHref: `${resolve('/(account)/sign-in')}?redirectTo=${encodeURIComponent(
-			resolve('/(account)/invitations/[token]', { token: params.token })
-		)}`,
+		/**
+		 * Back to this exact invitation once they have signed in. The request's own
+		 * path rather than `resolve`, which is relative to this page here and would
+		 * be refused by sign-in as a destination.
+		 */
+		signInHref: `${resolve('/(account)/sign-in')}?redirectTo=${encodeURIComponent(url.pathname)}`,
 		expiryDays: Math.round(INVITATION_TTL_MS / day),
 		passwordMin: NEW_PASSWORD_MIN
 	};

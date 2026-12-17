@@ -5,6 +5,7 @@ import type { Clock } from '../clock.js';
 import type { Db } from '../db/index.js';
 import { community } from '../db/schema/tenancy.js';
 import { negotiateLocale } from '../locale.js';
+import { inspectInvitation } from '../services/invitations.js';
 import { inspectJoinLink } from '../services/join-link.js';
 import { resolveCommunity, resolveSlugRedirect } from '../services/tenancy.js';
 
@@ -22,7 +23,7 @@ import { resolveCommunity, resolveSlugRedirect } from '../services/tenancy.js';
  */
 const TENANT_PATH = /^\/c\/([^/]+)(\/|$)/;
 const PUBLIC_PATH = /^\/p\/([^/]+)(\/|$)/;
-const INVITATION_PATH = /^\/invitations\//;
+const INVITATION_PATH = /^\/invitations\/([^/]+)/;
 const SIGN_IN_PATH = /^\/sign-in(\/|$)/;
 const JOIN_PATH = /^\/join(?:\/([^/]+))?\/?$/;
 
@@ -49,6 +50,18 @@ export function publicLocale(event: RequestEvent, db: Db): string | null {
 }
 
 /**
+ * The token in a link's path, or `null` for a truncated escape from a pasted
+ * link: the page says the link does not work, rather than the hook failing.
+ */
+function decodedToken(segment: string): string | null {
+	try {
+		return decodeURIComponent(segment);
+	} catch {
+		return null;
+	}
+}
+
+/**
  * The language an invitation is read in.
  *
  * An invited person has no membership and no tenant, so neither of the first two
@@ -57,12 +70,21 @@ export function publicLocale(event: RequestEvent, db: Db): string | null {
  * `mail/messages.ts` puts on every invitation link, which is a hint and not a
  * credential: it chooses a language and nothing else. What the page is allowed
  * to say is still decided by the token alone.
+ *
+ * Without the hint the token is asked. Coming back from sign-in, or posting the
+ * form without JavaScript, arrives at the bare path, and the page must not
+ * change language halfway through being accepted.
  */
-export function invitationLocale(event: RequestEvent, db: Db): string | null {
-	if (!INVITATION_PATH.test(event.url.pathname)) return null;
+export function invitationLocale(event: RequestEvent, db: Db, clock: Clock): string | null {
+	const match = INVITATION_PATH.exec(event.url.pathname);
+	if (!match) return null;
 
 	const slug = event.url.searchParams.get('c');
-	if (!slug) return null;
+	if (!slug) {
+		const token = decodedToken(match[1]!);
+		const view = token ? inspectInvitation(db, clock, token) : null;
+		return view?.kind === 'open' ? view.communityLocale : null;
+	}
 
 	const row = db
 		.select({ locale: community.locale })
@@ -83,13 +105,7 @@ export function joinLocale(event: RequestEvent, db: Db): string | null {
 	const match = JOIN_PATH.exec(event.url.pathname);
 	if (!match) return null;
 	if (match[1]) {
-		let token: string | null = null;
-		try {
-			token = decodeURIComponent(match[1]);
-		} catch {
-			// A truncated escape from a pasted link: the page says the link does
-			// not work, in the browser's language, rather than the hook failing.
-		}
+		const token = decodedToken(match[1]);
 		const target = token ? inspectJoinLink(db, token) : null;
 		if (target?.kind === 'open') return target.communityLocale;
 	}

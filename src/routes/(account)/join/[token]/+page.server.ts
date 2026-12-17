@@ -52,12 +52,24 @@ function accountFor(db: Db, email: string) {
 		.get();
 }
 
+/**
+ * Where the verification mail lands: choosing a password.
+ *
+ * A path from the root, not `resolve('/(account)/join')`. While a request is
+ * being answered `resolve` gives a link relative to that page — `../join` from
+ * here — which is right in an `href` and wrong in a mail: better-auth refuses
+ * it, and the person is shown `INVALID_CALLBACK_URL` instead of the app. The
+ * same goes for every `redirectTo`, which is why those use the request's own
+ * pathname.
+ */
+const AFTER_VERIFICATION = '/join';
+
 /** A refusal of the whole form, in the shape `fieldErrors` produces. */
 function failed(): Record<string, string> {
 	return { form: m.invitation_error_failed() };
 }
 
-export const load: PageServerLoad = ({ params, locals }) => {
+export const load: PageServerLoad = ({ params, locals, url }) => {
 	const db = getDb();
 	const target = inspectJoinLink(db, params.token);
 	if (target.kind === 'dead') return { state: 'dead' as const };
@@ -76,9 +88,7 @@ export const load: PageServerLoad = ({ params, locals }) => {
 		communityName: target.communityName,
 		signedInAs: locals.user?.email ?? null,
 		/** Back to this link once they have signed in. */
-		signInHref: `${resolve('/(account)/sign-in')}?redirectTo=${encodeURIComponent(
-			resolve('/(account)/join/[token]', { token: params.token })
-		)}`
+		signInHref: `${resolve('/(account)/sign-in')}?redirectTo=${encodeURIComponent(url.pathname)}`
 	};
 };
 
@@ -150,19 +160,17 @@ export const actions: Actions = {
 				});
 				requestToJoin(db, systemClock, { token: event.params.token, userId: account.id });
 				await auth.api.sendVerificationEmail({
-					body: { email, callbackURL: resolve('/(account)/join') }
+					body: { email, callbackURL: AFTER_VERIFICATION }
 				});
 			} else if (!existing.emailVerified) {
 				requestToJoin(db, systemClock, { token: event.params.token, userId: existing.id });
 				await auth.api.sendVerificationEmail({
-					body: { email, callbackURL: resolve('/(account)/join') }
+					body: { email, callbackURL: AFTER_VERIFICATION }
 				});
 			} else {
 				await auth.api.signInMagicLink({
-					body: {
-						email,
-						callbackURL: resolve('/(account)/join/[token]', { token: event.params.token })
-					},
+					// Back to this link, where their own account asks.
+					body: { email, callbackURL: event.url.pathname },
 					headers: event.request.headers
 				});
 			}
