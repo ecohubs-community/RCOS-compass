@@ -91,7 +91,14 @@ stays closed to everyone else.
 
 The sign-in page MUST let a person ask for a sign-in link by email instead of
 entering a password, so an account with no password can sign in. It MUST answer
-an address with no account exactly as it answers one with an account.
+an address with no account exactly as it answers one with an account. A link it
+mailed that does not work MUST lead back to the sign-in page, which MUST say
+that the link expired or was already used, keep where the person was going, and
+never show the reason code it was given.
+
+#### Scenario: A link that was used or expired
+- **WHEN** a signed-out person follows a used or expired link asked for on the sign-in page
+- **THEN** the sign-in page says so, and a new link asked for there leads where the first one would have
 
 #### Scenario: An account with no password
 - **WHEN** someone whose account has no password enters their address and asks for a link

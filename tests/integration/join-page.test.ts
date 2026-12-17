@@ -109,7 +109,7 @@ describe('the join form', () => {
 		).toHaveLength(1);
 		expect(db.select().from(membership).where(eq(membership.userId, marco.id)).all()).toEqual([]);
 		expect(mail.sent.map((m) => m.subject)).toEqual(['Confirm your email address']);
-		expect(callbackOf(mail.sent[0]!.url!)).toBe('/join');
+		expect(callbackOf(mail.sent[0]!.url!)).toBe('/join?from=mail');
 	});
 
 	it('answers the same for an address with a verified account, and only mails a sign-in link', async () => {
@@ -138,7 +138,7 @@ describe('the join form', () => {
 		).toHaveLength(1);
 		expect(mail.sent.every((m) => m.subject === 'Confirm your email address')).toBe(true);
 		expect(mail.sent.length).toBeGreaterThan(0);
-		for (const { url } of mail.sent) expect(callbackOf(url!)).toBe('/join');
+		for (const { url } of mail.sent) expect(callbackOf(url!)).toBe('/join?from=mail');
 	});
 
 	it('makes no account through a link that was turned off', async () => {
@@ -272,7 +272,7 @@ describe('telling stewards when an address is proven', () => {
 
 		expect(followed.signedIn).toBe(true);
 		expect(followed.landsOn!.pathname).toBe('/join');
-		expect(followed.landsOn!.search).toBe('');
+		expect(followed.landsOn!.searchParams.has('error')).toBe(false);
 	});
 });
 
@@ -295,6 +295,34 @@ describe('a mailed link that no longer works', () => {
 		const data = open(followed.landsOn!);
 		expect(data).toMatchObject({ linkFailed: true });
 		expect(JSON.stringify(data)).not.toContain('TOKEN_EXPIRED');
+	});
+
+	it('says so when the confirmation was followed before, within its hour', async () => {
+		await submit(asking('marco@example.org'));
+		const confirmation = mail.sent[0]!.url!;
+		// A mail scanner, or another browser: the library signs in whoever is first.
+		expect((await follow(confirmation)).signedIn).toBe(true);
+
+		const again = await follow(confirmation);
+
+		// It reports no error for this, and signs nobody in.
+		expect(again.signedIn).toBe(false);
+		expect(again.landsOn!.pathname).toBe('/join');
+		expect(again.landsOn!.searchParams.has('error')).toBe(false);
+		expect(open(again.landsOn!)).toMatchObject({ linkFailed: true });
+	});
+
+	it('is not mentioned to the person the confirmation signed in', async () => {
+		await submit(asking('marco@example.org'));
+		const first = await follow(mail.sent[0]!.url!);
+		const data = inRequest(
+			{
+				...visitor(first.landsOn!),
+				locals: { user: accountOf('marco@example.org')!, log: quiet }
+			},
+			waitingLoad as never
+		) as unknown;
+		expect(data).toMatchObject({ linkFailed: false, needsPassword: true });
 	});
 
 	it('still asks somebody signed out to sign in when no link failed', () => {

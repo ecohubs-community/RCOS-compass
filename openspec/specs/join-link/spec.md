@@ -134,6 +134,14 @@ whether an address has an account.
 - **WHEN** a signed-out person follows an expired verification link
 - **THEN** the page says the link expired or was already used and offers to mail a new one, and they are not sent to sign in with a password
 
+#### Scenario: The verification link was followed before
+- **WHEN** a verification link has already confirmed the address, and a person who is not signed in follows it again
+- **THEN** the page says the same as for an expired one, and offers to mail a new link
+
+#### Scenario: An ordinary visit
+- **WHEN** a signed-out person opens the waiting page without having followed a mailed link
+- **THEN** they are sent to sign in, and nothing is said about a link
+
 #### Scenario: A new link is asked for
 - **WHEN** they enter their address there
 - **THEN** a sign-in link is mailed which, once followed, verifies the address and takes them to choose their password
@@ -143,7 +151,7 @@ whether an address has an account.
 - **THEN** the answer is the same for all three, and no account is created
 
 #### Scenario: A sign-in link back to the join link was used or expired
-- **WHEN** a signed-out person follows a used or expired sign-in link that leads back to a join link
+- **WHEN** a signed-out person follows a used or expired sign-in link that the join form mailed
 - **THEN** the join page says so above its form, and submitting the form mails a new link
 
 ### Requirement: Join links are limited

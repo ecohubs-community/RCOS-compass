@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test } from '@playwright/test';
-import { seed, signIn, visit } from './support.js';
+import { expect, test, type Page } from '@playwright/test';
+import { fromOwnAddress, seed, signIn, visit } from './support.js';
 
 /**
  * The signed-out surface, against a real production build.
@@ -10,6 +10,23 @@ import { seed, signIn, visit } from './support.js';
  * half-finished flow must send someone back to the start rather than render a
  * form that cannot work.
  */
+/**
+ * A link as the sign-in page mails it, with a token the library does not hold —
+ * which is all a used one is. What a real mail carries is checked in
+ * `tests/integration/sign-in-link.test.ts`.
+ */
+async function usedLink(page: Page) {
+	await fromOwnAddress(page);
+	const fixture = await seed(page);
+	const going = `/c/${fixture.slug}/decisions`;
+	const query = new URLSearchParams({
+		token: 'used-already',
+		callbackURL: going,
+		errorCallbackURL: `/sign-in?${new URLSearchParams({ redirectTo: going })}`
+	});
+	return { fixture, used: `/api/auth/magic-link/verify?${query}` };
+}
+
 test.describe('sign-in', () => {
 	test('renders a labelled form with no accessibility violations', async ({ page }) => {
 		await page.goto('/sign-in');
@@ -59,6 +76,37 @@ test.describe('where signing in lands', () => {
 	test('a destination that was asked for still wins', async ({ page }) => {
 		const fixture = await seed(page);
 		await visit(page, `/sign-in?redirectTo=/c/${fixture.slug}/decisions`);
+		await page.getByLabel('Email').fill(fixture.email);
+		await page.getByLabel('Password').fill(fixture.password);
+		await page.getByRole('button', { name: 'Sign in' }).click();
+		await expect(page).toHaveURL(new RegExp(`/c/${fixture.slug}/decisions$`));
+	});
+});
+
+test.describe('a sign-in link that no longer works', () => {
+	test('comes back to the sign-in page, which says so and offers another', async ({ page }) => {
+		const { fixture, used } = await usedLink(page);
+		await visit(page, used);
+
+		await expect(page).toHaveURL(/\/sign-in\?/);
+		await expect(
+			page.getByText('That sign-in link has expired or was already used.')
+		).toBeVisible();
+		await expect(page.locator('body')).not.toContainText('INVALID_TOKEN');
+		const results = await new AxeBuilder({ page })
+			.withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+			.analyze();
+		expect(results.violations).toEqual([]);
+
+		await page.getByLabel('Email').fill(fixture.email);
+		await page.getByRole('button', { name: 'Email me a sign-in link' }).click();
+		await expect(page.getByRole('status')).toContainText(fixture.email);
+		await expect(page.getByText('That sign-in link has expired')).toHaveCount(0);
+	});
+
+	test('still knows where the person was going', async ({ page }) => {
+		const { fixture, used } = await usedLink(page);
+		await visit(page, used);
 		await page.getByLabel('Email').fill(fixture.email);
 		await page.getByLabel('Password').fill(fixture.password);
 		await page.getByRole('button', { name: 'Sign in' }).click();

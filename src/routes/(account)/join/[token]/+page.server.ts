@@ -61,8 +61,14 @@ function accountFor(db: Db, email: string) {
  * it, and the person is shown `INVALID_CALLBACK_URL` instead of the app. The
  * same goes for every `redirectTo`, which is why those use the request's own
  * pathname.
+ *
+ * `from=mail` is for the second time the link is followed. The library then
+ * finds the address already confirmed and comes here as if all were well, with
+ * no session and no `error`, so `/join` could not tell that visit from any other
+ * and would ask for a password nobody chose. A mail scanner that opens links
+ * first is enough to cause it.
  */
-const AFTER_VERIFICATION = '/join';
+const AFTER_VERIFICATION = '/join?from=mail';
 
 /** A refusal of the whole form, in the shape `fieldErrors` produces. */
 function failed(): Record<string, string> {

@@ -22,15 +22,18 @@ import type { Actions, PageServerLoad } from './$types';
  * still find out they are waiting rather than read "this link does not work".
  * Nothing of any community is shown here but its name.
  *
- * And a third, for a mailed link that failed. The library then signs nobody in
- * and lands here with an `error` in the query. That person has no password to
- * sign in with, so they are told what happened and offered a new link. Only
- * whether there is an `error` is read, never what it says: the page is the same
- * for every reason and every address, and the code is not shown.
+ * And a third, for a mailed link that signed nobody in. One that expired lands
+ * here with an `error` in the query; a confirmation followed a second time lands
+ * here with only the `from=mail` it was sent with (`AFTER_VERIFICATION` in
+ * `[token]`). That person has no password to sign in with, so they are told what
+ * happened and offered a new link. Only whether there is an `error` is read,
+ * never what it says: the page is the same for every reason and every address,
+ * and the code is not shown.
  */
 export const load: PageServerLoad = ({ locals, url }) => {
 	if (!locals.user) {
-		if (url.searchParams.has('error')) return { linkFailed: true as const };
+		const query = url.searchParams;
+		if (query.has('error') || query.get('from') === 'mail') return { linkFailed: true as const };
 		redirect(303, `${resolve('/(account)/sign-in')}?redirectTo=${encodeURIComponent('/join')}`);
 	}
 	const db = getDb();

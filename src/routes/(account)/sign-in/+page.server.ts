@@ -26,12 +26,26 @@ import type { Actions, PageServerLoad } from './$types';
  * Without a destination asked for, the person lands where they work
  * (`landingFor`). The form carries the asked-for destination, or nothing, so the
  * difference survives the round trip.
+ *
+ * A sign-in link that expired or was used comes back here with an `error` in the
+ * query (`afterFailedLink`). Only whether there is one is read, never what it
+ * says: an address with no account fails the same way, and reads the same.
  */
 export const load: PageServerLoad = ({ locals, url }) => {
 	const asked = askedTarget(url.searchParams.get('redirectTo'));
 	if (locals.user) redirect(303, asked ?? landingFor(getDb(), locals.user.id));
-	return { redirectTo: asked ?? '' };
+	return { redirectTo: asked ?? '', linkFailed: url.searchParams.has('error') };
 };
+
+/**
+ * Where a sign-in link leads when it does not work: back here, where a new one
+ * can be asked for, still knowing where the person was going. Without it the
+ * library takes them to the destination itself, which is signed out and has
+ * nothing to say about the link.
+ */
+function afterFailedLink(asked: string | null): string {
+	return asked ? `/sign-in?${new URLSearchParams({ redirectTo: asked })}` : '/sign-in';
+}
 
 export const actions: Actions = {
 	/**
@@ -55,7 +69,11 @@ export const actions: Actions = {
 		await getAuth()
 			.api.signInMagicLink({
 				headers: request.headers,
-				body: { email, callbackURL: asked ?? '/' }
+				body: {
+					email,
+					callbackURL: asked ?? '/',
+					errorCallbackURL: afterFailedLink(asked)
+				}
 			})
 			// Any refusal reads the same from outside; the library has logged it.
 			.catch(() => undefined);
