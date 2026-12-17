@@ -141,6 +141,69 @@ test.describe('the join link', () => {
 		await context.close();
 	});
 
+	test('an expired confirmation link says so and offers a new one', async ({ page, browser }) => {
+		test.slow();
+		const { fixture, link } = await stewardWithLink(page);
+		const email = `late-${fixture.slug}@valle-verde.test`;
+		const context = await browser.newContext();
+		const visitor = await context.newPage();
+		await visit(visitor, new URL(link).pathname);
+		await visitor.getByLabel('Your name').fill('Late Larsen');
+		await visitor.getByLabel('Your email address').fill(email);
+		await visitor.getByRole('button', { name: 'Ask to join' }).click();
+		await expect(visitor.getByRole('heading', { name: 'Check your inbox' })).toBeVisible();
+
+		const minted = await visitor.request.post('/__test/verification-link', {
+			data: { email, callbackURL: '/join', expired: true }
+		});
+		await visit(visitor, (await minted.json()).url);
+
+		// Told what happened, and not asked for a password they never chose.
+		await expect(
+			visitor.getByRole('heading', { name: 'This link has expired or was already used' })
+		).toBeVisible();
+		await expect(visitor.getByLabel('Password')).toHaveCount(0);
+		await expect(visitor.locator('body')).not.toContainText('TOKEN_EXPIRED');
+		expect((await scan(visitor)).violations, 'an expired link').toEqual([]);
+
+		await visitor.getByLabel('Your email address').fill(email);
+		await visitor.getByRole('button', { name: 'Send me a new link' }).click();
+		await expect(visitor.getByRole('heading', { name: 'Check your inbox' })).toBeVisible();
+		await expect(visitor.getByRole('status')).toContainText(email);
+		expect((await scan(visitor)).violations, 'a new link on its way').toEqual([]);
+		await context.close();
+	});
+
+	test('an expired link is replaced without scripts too @no-js', async ({ page }) => {
+		const minted = await page.request.post('/__test/verification-link', {
+			data: { email: 'nobody@valle-verde.test', callbackURL: '/join', expired: true }
+		});
+		await page.goto((await minted.json()).url);
+		await page.getByLabel('Your email address').fill('nobody@valle-verde.test');
+		await page.getByRole('button', { name: 'Send me a new link' }).click();
+		await expect(page.getByRole('heading', { name: 'Check your inbox' })).toBeVisible();
+	});
+
+	test('a used sign-in link says so on the join link', async ({ page, browser }) => {
+		test.slow();
+		const { link } = await stewardWithLink(page);
+		const context = await browser.newContext();
+		const visitor = await context.newPage();
+		// A token the library no longer holds is what a used one is.
+		const used = new URL('/api/auth/magic-link/verify', link);
+		used.searchParams.set('token', 'used-already');
+		used.searchParams.set('callbackURL', new URL(link).pathname);
+		await visit(visitor, used.toString());
+
+		await expect(
+			visitor.getByText('The link from your email has expired or was already used.')
+		).toBeVisible();
+		await expect(visitor.getByRole('button', { name: 'Ask to join' })).toBeVisible();
+		await expect(visitor.locator('body')).not.toContainText('INVALID_TOKEN');
+		expect((await scan(visitor)).violations, 'a used sign-in link').toEqual([]);
+		await context.close();
+	});
+
 	test('a declined request leaves nothing behind', async ({ page, browser }) => {
 		test.slow();
 		const { fixture, link } = await stewardWithLink(page);

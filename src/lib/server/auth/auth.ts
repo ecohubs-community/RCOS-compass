@@ -73,30 +73,46 @@ export function createAuth(db: Db = getDb()) {
 			// mail/messages.ts, which is the only place a body is written.
 			sendVerificationEmail: async ({ user, url }) => {
 				await send(verificationMessage(user.email, url), 'verification');
-			},
-			/**
-			 * An address just proved itself: any request to join it made through a
-			 * community's link is now real, and that community's stewards are told
-			 * (`openspec/changes/pilot-blockers` D4).
-			 *
-			 * The library awaits this with no catch, after marking the address
-			 * verified and before signing the person in and redirecting them. A
-			 * throw here would leave them verified with no session and no page —
-			 * so nothing escapes. A request whose telling failed still shows on the
-			 * Members page, which reads verification, not this hook.
-			 *
-			 * Imported when called, so identity does not load the community
-			 * services at boot.
-			 */
-			afterEmailVerification: async (user) => {
-				try {
-					const { noteVerifiedJoinRequests } = await import('../services/join-requests.js');
-					noteVerifiedJoinRequests(db, systemClock, user.id);
-				} catch (problem) {
-					getLogger().error(
-						{ err: problem instanceof Error ? problem.message : String(problem) },
-						'join requests not noted after verification'
-					);
+			}
+		},
+
+		/**
+		 * An address just proved itself: any request to join it made through a
+		 * community's link is now real, and that community's stewards are told
+		 * (`openspec/changes/pilot-blockers` D4).
+		 *
+		 * On the account's row rather than `emailVerification.afterEmailVerification`,
+		 * because an address is proven in more than one way. Following a sign-in
+		 * link marks an unverified account verified too, and the library does not
+		 * call that hook for it. Every way the library has ends in this update. So
+		 * does every other change to an account, which is why the telling has to be
+		 * safe to ask for twice — it is, see `noteVerifiedJoinRequests`.
+		 *
+		 * The library awaits this with no catch, after marking the address
+		 * verified and before signing the person in and redirecting them. A
+		 * throw here would leave them verified with no session and no page —
+		 * so nothing escapes. A request whose telling failed still shows on the
+		 * Members page, which reads verification, not this hook.
+		 *
+		 * Imported when called, so identity does not load the community
+		 * services at boot.
+		 */
+		databaseHooks: {
+			user: {
+				update: {
+					after: async (user) => {
+						// The row is missing when the update matched none.
+						if (!user?.emailVerified) return;
+						try {
+							const { noteVerifiedJoinRequests } = await import('../services/join-requests.js');
+							noteVerifiedJoinRequests(db, systemClock, user.id);
+						} catch (problem) {
+							getLogger().error(
+								{ err: problem instanceof Error ? problem.message : String(problem) },
+								'join requests not noted after verification'
+							);
+						}
+					}
 				}
 			}
 		},

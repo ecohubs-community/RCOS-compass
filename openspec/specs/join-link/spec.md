@@ -106,6 +106,14 @@ community's current stewards MUST be told exactly once.
 - **THEN** each steward of that community has one notification and one mail saying someone asked to join
 - **AND** the request is listed on the Members page for stewards
 
+#### Scenario: The address is verified by a sign-in link
+- **WHEN** the person never followed the verification mail, and follows a sign-in link sent to the same address instead
+- **THEN** each steward of that community is told, exactly as for the verification mail
+
+#### Scenario: Telling the stewards fails
+- **WHEN** the address is verified and telling the stewards fails
+- **THEN** the person is signed in and taken on all the same
+
 #### Scenario: Verification is followed twice
 - **WHEN** the same address is verified again
 - **THEN** no steward is told a second time
@@ -113,6 +121,30 @@ community's current stewards MUST be told exactly once.
 #### Scenario: Never verified
 - **WHEN** an address that used the join link is never verified
 - **THEN** stewards are never told, the request is not listed, and after seven days the request is deleted and the account, if nothing else holds it, is erased
+
+### Requirement: A mailed link that no longer works says so
+
+The page a mailed link lands on MUST say plainly that the link expired or was
+already used, when a verification link or a sign-in link mailed during a join is
+refused for either reason. It MUST offer a way to get a new one that needs no
+password. It MUST NOT show the reason code it was given, and MUST NOT tell
+whether an address has an account.
+
+#### Scenario: The verification link expired
+- **WHEN** a signed-out person follows an expired verification link
+- **THEN** the page says the link expired or was already used and offers to mail a new one, and they are not sent to sign in with a password
+
+#### Scenario: A new link is asked for
+- **WHEN** they enter their address there
+- **THEN** a sign-in link is mailed which, once followed, verifies the address and takes them to choose their password
+
+#### Scenario: Any address gets the same answer
+- **WHEN** a new link is asked for with an address that is verified, unverified, or has no account
+- **THEN** the answer is the same for all three, and no account is created
+
+#### Scenario: A sign-in link back to the join link was used or expired
+- **WHEN** a signed-out person follows a used or expired sign-in link that leads back to a join link
+- **THEN** the join page says so above its form, and submitting the form mails a new link
 
 ### Requirement: Join links are limited
 

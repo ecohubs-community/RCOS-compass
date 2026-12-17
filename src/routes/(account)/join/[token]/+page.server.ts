@@ -85,6 +85,12 @@ export const load: PageServerLoad = ({ params, locals, url }) => {
 
 	return {
 		state,
+		/**
+		 * A mailed sign-in link that expired or was used lands back here with an
+		 * `error` in the query. Only that there is one is read: the code is never
+		 * shown. Somebody signed in has no use for the link, so is not told.
+		 */
+		linkFailed: state === 'form' && url.searchParams.has('error'),
 		communityName: target.communityName,
 		signedInAs: locals.user?.email ?? null,
 		/** Back to this link once they have signed in. */

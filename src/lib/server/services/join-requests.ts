@@ -179,7 +179,8 @@ function tellStewards(db: Db, clock: Clock, requestId: string): boolean {
 }
 
 /**
- * Called when an address is verified (`auth.ts`, `afterEmailVerification`).
+ * Called whenever a verified account changes (`auth.ts`, `databaseHooks`), so
+ * far more often than an address is proven: asking twice must tell nobody twice.
  *
  * Every request of that person nobody has been told about is now real, and its
  * stewards hear of it. Returns how many requests were told about.
