@@ -12,6 +12,7 @@ import { getDb } from '#lib/server/db/index.ts';
 import { askedTarget } from '#lib/server/http/redirect-target.ts';
 import { landingFor } from '#lib/server/services/tenancy.ts';
 import { recordAudit } from '#lib/server/services/audit.ts';
+import { readAddress } from '#lib/server/http/client-address.ts';
 import { backupCodeSchema, totpCodeSchema } from '#lib/shared/schemas/auth.ts';
 import * as m from '#lib/paraglide/messages.js';
 import type { Actions, PageServerLoad, RequestEvent } from './$types';
@@ -53,7 +54,7 @@ async function answer(kind: 'totp' | 'backup', event: RequestEvent) {
 	if (!outcome.ok) {
 		recordAudit(getDb(), systemClock, {
 			action: 'auth.signin.failed',
-			ip: getClientAddress(),
+			ip: readAddress(getClientAddress),
 			userAgent: request.headers.get('user-agent'),
 			meta: { stage: 'two_factor', method: kind, reason: outcome.code ?? 'unknown' }
 		});

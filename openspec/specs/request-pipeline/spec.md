@@ -95,6 +95,14 @@ community's capacity.
 - **WHEN** a client makes more dynamic requests than the per-address ceiling
 - **THEN** further requests are refused with 429 and a Retry-After header
 
+#### Scenario: A refusal is read by a person
+- **WHEN** a page or a form is refused for too many requests
+- **THEN** the answer says so in the reader's language, and how long to wait
+
+#### Scenario: No client address is known
+- **WHEN** a production instance receives a request whose client address it cannot tell from its proxy's
+- **THEN** the request is answered, counted with all others like it, and the log says once that the limit is shared
+
 #### Scenario: One member is noisy
 - **WHEN** a signed-in member exceeds their own ceiling
 - **THEN** their requests are refused

@@ -4,6 +4,7 @@ import { systemClock } from '#lib/server/clock.ts';
 import { getDb } from '#lib/server/db/index.ts';
 import { listPlatformAudit } from '#lib/server/services/admin/audit.ts';
 import { erasePersonAsAdmin } from '#lib/server/services/admin/people.ts';
+import { readAddress } from '#lib/server/http/client-address.ts';
 import {
 	SLUG_REDIRECT_MS,
 	TenantError,
@@ -52,7 +53,7 @@ function actorOf(event: RequestEvent): AdminActor {
 	return {
 		userId: event.locals.user!.id,
 		email: event.locals.user!.email,
-		ip: event.getClientAddress()
+		ip: readAddress(event.getClientAddress)
 	};
 }
 

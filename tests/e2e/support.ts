@@ -43,12 +43,13 @@ export async function visit(page: Page, url: string) {
 }
 
 /**
- * Browse from an address of one's own, before following a sign-in link.
+ * Browse from an address of one's own, before following a link that fails.
  *
- * The library answers five sign-in links a minute from one address and refuses
- * the sixth, with a page of JSON. Without a proxy in front it knows no address
- * and counts everybody together, so the tests of one run would refuse each
- * other. Different people, as here, come from different places.
+ * Five of those a minute from one address are answered and the sixth is refused
+ * (`rate-limit-request.ts`). The suite runs on one machine, so its tests would
+ * refuse each other; different people, as here, come from different places. The
+ * server reads this header because `playwright.config.ts` sets `ADDRESS_HEADER`,
+ * as a deployment behind a proxy does.
  */
 export async function fromOwnAddress(page: Page) {
 	const part = () => 1 + Math.floor(Math.random() * 254);

@@ -34,13 +34,28 @@ Sessions MUST be stored server-side, expire, and be revocable.
 
 ### Requirement: Credentials are protected against guessing and enumeration
 
-Authentication attempts MUST be rate limited, and failures MUST NOT reveal
-whether an account exists.
+Authentication attempts MUST be rate limited per client address, following a
+mailed sign-in link included, and failures MUST NOT reveal whether an account
+exists. An attempt that signs somebody in MUST NOT count against the limit, and
+MUST NOT give back any attempt but itself.
 
 #### Scenario: Repeated failed sign-ins
 - **WHEN** sign-in is attempted repeatedly for the same address
 - **THEN** further attempts are refused for a period
 - **AND** the refusals are recorded as audit events
+
+#### Scenario: A community signs in together
+- **WHEN** more people than the limit sign in from one client address, each with their own password or link
+- **THEN** all of them are signed in
+
+#### Scenario: A good sign-in between guesses
+- **WHEN** somebody guessing signs in to an account of their own between attempts
+- **THEN** their failed attempts are still counted and refused at the same limit
+
+#### Scenario: Too many links that fail
+- **WHEN** more than five sign-in links fail from one client address within a minute
+- **THEN** the next is refused without being tried, on a page in the reader's language that says to wait and open the link again
+- **AND** that link still works afterwards, and people at other addresses are unaffected
 
 #### Scenario: An unknown address is used
 - **WHEN** sign-in or password reset is requested for an address with no account

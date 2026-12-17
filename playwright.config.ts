@@ -129,6 +129,9 @@ export default defineConfig({
 			 * the count) inside the same window.
 			 */
 			AUTH_ATTEMPTS_PER_15MIN: '5000',
+			// As behind a proxy: `fromOwnAddress` in `support.ts` gives a test an
+			// address of its own. A request without the header shares one.
+			ADDRESS_HEADER: 'x-forwarded-for',
 			// Same reasoning for the general ceiling: a full run peaks at about 1100
 			// requests a minute from the one address (measured with the above), so
 			// the real 300/min is spent by the suite rather than by anything under

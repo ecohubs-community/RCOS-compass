@@ -1,8 +1,12 @@
-import { text } from '@sveltejs/kit';
+import { json, text } from '@sveltejs/kit';
+import * as m from '#lib/paraglide/messages.js';
+import { parseSetCookie } from '../auth/cookies.js';
 import type { Clock } from '../clock.js';
 import type { Db } from '../db/index.js';
-import { checkRateLimit } from '../rate-limit.js';
+import { baseLocale, negotiateLocale } from '../locale.js';
+import { checkRateLimit, releaseRateLimit } from '../rate-limit.js';
 import { recordAudit } from '../services/audit.js';
+import { readAsRouted } from './auth-path.js';
 
 /**
  * The per-request rate-limit decision. docs/01-server-client-contract.md §5.
@@ -46,7 +50,19 @@ const AUTH_PREFIXES = ['/sign-in', '/sign-up', '/reset-password', '/api/auth', '
  */
 const TWO_FACTOR_PANEL = /^\/(?:c\/[^/]+|admin)\/settings\/two-factor\/?$/;
 
+/**
+ * Where a mailed sign-in link is followed. A GET, so none of the above, and
+ * still an attempt at a credential: the token in it is one.
+ *
+ * Five failures a minute is what better-auth's own limiter allowed, which is off
+ * (`auth.ts`). It counted every link, so a sixth person signing in from one
+ * house was refused along with whoever was guessing.
+ */
+const LINK_PATH = '/api/auth/magic-link/verify';
+export const LINK_FAILURES_PER_MINUTE = 5;
+
 const AUTH_WINDOW_MS = 15 * 60_000;
+const LINK_WINDOW_MS = 60_000;
 const GENERAL_WINDOW_MS = 60_000;
 
 /**
@@ -71,6 +87,10 @@ export function isCredentialAttempt(pathname: string, method: string): boolean {
 	);
 }
 
+export function isLinkAttempt(pathname: string, method: string): boolean {
+	return ['GET', 'HEAD'].includes(method.toUpperCase()) && readAsRouted(pathname) === LINK_PATH;
+}
+
 export function isAdminAction(pathname: string, method: string): boolean {
 	if (method.toUpperCase() !== 'POST') return false;
 	return pathname === '/admin' || pathname.startsWith('/admin/');
@@ -85,6 +105,10 @@ export type RateLimitContext = {
 	/** Set once the session is resolved; absent for anonymous requests. */
 	userId?: string | null;
 	userAgent?: string | null;
+	/** For the refusal itself: it is answered before any community is known. */
+	acceptLanguage?: string | null;
+	/** A form sent by `use:enhance`, which can only show JSON. */
+	formAction?: boolean;
 	limit: number;
 	authLimit: number;
 	requestId: string;
@@ -92,20 +116,91 @@ export type RateLimitContext = {
 
 function refuse(context: RateLimitContext, resetAt: number): Response {
 	const retryAfter = Math.max(1, Math.ceil((resetAt - context.clock.now()) / 1000));
-	return text('Too many requests. Try again shortly.', {
+	const locale = negotiateLocale(context.acceptLanguage) ?? baseLocale;
+	const message = m.rate_limited({ minutes: Math.ceil(retryAfter / 60) }, { locale });
+	const headers = {
+		'Retry-After': String(retryAfter),
+		'X-Request-Id': context.requestId,
+		'Content-Language': locale
+	};
+	// SvelteKit shows this shape on the application's own error page.
+	if (context.formAction) {
+		return json({ message, requestId: context.requestId }, { status: 429, headers });
+	}
+	return text(message, {
 		status: 429,
-		headers: { 'Retry-After': String(retryAfter), 'X-Request-Id': context.requestId }
+		headers: { ...headers, 'Content-Type': 'text/plain; charset=utf-8' }
 	});
 }
 
 /**
- * Returns a 429 to send, or null to continue.
+ * Somebody following a link gets a page rather than a status: the sign-in page,
+ * which says to wait and open the link again. It was never tried, so it still
+ * works.
+ */
+function refuseLink(context: RateLimitContext, resetAt: number): Response {
+	const refusal = refuse(context, resetAt);
+	const headers = new Headers(refusal.headers);
+	headers.delete('Content-Type');
+	headers.set('Location', '/sign-in?busy');
+	return new Response(null, { status: 303, headers });
+}
+
+/** The bucket an attempt at a credential is counted in, or null for anything else. */
+function attemptBucket(context: RateLimitContext) {
+	if (isCredentialAttempt(context.pathname, context.method)) {
+		return {
+			key: `auth:ip:${context.clientAddress}`,
+			limit: context.authLimit,
+			windowMs: AUTH_WINDOW_MS,
+			refuse
+		};
+	}
+	if (isLinkAttempt(context.pathname, context.method)) {
+		return {
+			key: `link:ip:${context.clientAddress}`,
+			limit: LINK_FAILURES_PER_MINUTE,
+			windowMs: LINK_WINDOW_MS,
+			refuse: refuseLink
+		};
+	}
+	return null;
+}
+
+/** Whether a response signs somebody in. Deleting the cookie sends it empty. */
+function startsSession(response: Response): boolean {
+	return response.headers.getSetCookie().some((header) => {
+		const cookie = parseSetCookie(header);
+		return Boolean(cookie?.name.endsWith('.session_token') && cookie.value);
+	});
+}
+
+/**
+ * Give back an attempt that ended in a session.
  *
- * Three buckets, checked in order and stopping at the first refusal:
+ * What these ceilings make expensive is guessing, and whoever signed in was not
+ * guessing. Counting them too would refuse the eleventh member of a community
+ * signing in together on one connection. Only its own attempt is given back, so
+ * an account of one's own buys no extra guesses; and it is counted first and
+ * returned after, so a burst sent at once is held to the ceiling as well.
+ */
+export function returnAttempt(context: RateLimitContext, response: Response): void {
+	const bucket = attemptBucket(context);
+	if (bucket && response.status < 400 && startsSession(response)) {
+		releaseRateLimit(context.db, context.clock, bucket);
+	}
+}
+
+/**
+ * Returns a refusal to send, or null to continue.
  *
- *  - **credential attempts**, per IP, at the tight ceiling — this is the one
- *    that makes password and code guessing expensive, and the only one written
- *    to the audit trail;
+ * The only limiter there is: the library's is off (`auth.ts`), because it would
+ * count by an address this application did not choose. Checked in order and
+ * stopping at the first refusal:
+ *
+ *  - **credential attempts**, per IP, at the tight ceilings — these make
+ *    password, code and link guessing expensive, and are the only ones written
+ *    to the audit trail. {@link returnAttempt} gives back the ones that worked;
  *  - **per IP**, the general ceiling — one address cannot occupy the instance;
  *  - **administrative writes**, per admin account, at sixty an hour;
  *  - **per account**, the same ceiling — so one member behind a shared address
@@ -116,12 +211,9 @@ function refuse(context: RateLimitContext, resetAt: number): Response {
 export function rateLimitRequest(context: RateLimitContext): Response | null {
 	if (isExemptFromRateLimit(context.pathname)) return null;
 
-	if (isCredentialAttempt(context.pathname, context.method)) {
-		const attempt = checkRateLimit(context.db, context.clock, {
-			key: `auth:ip:${context.clientAddress}`,
-			limit: context.authLimit,
-			windowMs: AUTH_WINDOW_MS
-		});
+	const bucket = attemptBucket(context);
+	if (bucket) {
+		const attempt = checkRateLimit(context.db, context.clock, bucket);
 		if (!attempt.allowed) {
 			// Recorded once per refused request: a burst against one address is
 			// the thing an operator wants to be able to see afterwards.
@@ -132,7 +224,7 @@ export function rateLimitRequest(context: RateLimitContext): Response | null {
 				userAgent: context.userAgent ?? null,
 				meta: { path: context.pathname }
 			});
-			return refuse(context, attempt.resetAt);
+			return bucket.refuse(context, attempt.resetAt);
 		}
 	}
 

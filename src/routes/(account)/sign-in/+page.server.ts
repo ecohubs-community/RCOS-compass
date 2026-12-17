@@ -9,6 +9,7 @@ import { getDb } from '#lib/server/db/index.ts';
 import { askedTarget } from '#lib/server/http/redirect-target.ts';
 import { recordAudit } from '#lib/server/services/audit.ts';
 import { landingFor } from '#lib/server/services/tenancy.ts';
+import { readAddress } from '#lib/server/http/client-address.ts';
 import { emailSchema, fieldErrors, signInSchema } from '#lib/shared/schemas/auth.ts';
 import * as m from '#lib/paraglide/messages.js';
 import type { Actions, PageServerLoad } from './$types';
@@ -29,12 +30,19 @@ import type { Actions, PageServerLoad } from './$types';
  *
  * A sign-in link that expired or was used comes back here with an `error` in the
  * query (`afterFailedLink`). Only whether there is one is read, never what it
- * says: an address with no account fails the same way, and reads the same.
+ * says: an address with no account fails the same way, and reads the same. A link
+ * refused before it was tried arrives with `busy` (`refuseLink` in
+ * `rate-limit-request.ts`), and still works.
  */
 export const load: PageServerLoad = ({ locals, url }) => {
 	const asked = askedTarget(url.searchParams.get('redirectTo'));
 	if (locals.user) redirect(303, asked ?? landingFor(getDb(), locals.user.id));
-	return { redirectTo: asked ?? '', linkFailed: url.searchParams.has('error') };
+	const linkProblem: 'failed' | 'busy' | null = url.searchParams.has('busy')
+		? 'busy'
+		: url.searchParams.has('error')
+			? 'failed'
+			: null;
+	return { redirectTo: asked ?? '', linkProblem };
 };
 
 /**
@@ -111,7 +119,7 @@ export const actions: Actions = {
 			recordAudit(getDb(), systemClock, {
 				action: 'auth.signin.failed',
 				actorEmail: email,
-				ip: getClientAddress(),
+				ip: readAddress(getClientAddress),
 				userAgent: request.headers.get('user-agent'),
 				// The library's reason, for an operator reading the trail. The
 				// person at the keyboard is told only that it did not match.

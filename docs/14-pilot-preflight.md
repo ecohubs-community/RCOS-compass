@@ -43,6 +43,9 @@ click rather than the act.
 
 - [ ] `/admin/status` is reachable by you, with a second factor enrolled, and you
       know what it looks like when nothing is wrong.
+- [ ] `/admin/audit` shows visitors' own addresses, and not one a visitor made up.
+      README §Deployment, *The visitor's address*, has the two checks. Without
+      this, everybody shares one allowance of failed sign-ins.
 - [ ] More than one platform admin exists. Erasure refuses the last one, and so
       does common sense: an instance with one administrator has a single point of
       failure made of a person.

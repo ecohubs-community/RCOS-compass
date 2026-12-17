@@ -6,6 +6,7 @@ import { getDb } from '#lib/server/db/index.ts';
 import { getLogger } from '#lib/server/logger.ts';
 import { getMailTransport, invitationMessage, invitationUrl } from '#lib/server/mail/index.ts';
 import { TenantError, createTenant } from '#lib/server/services/admin/communities.ts';
+import { readAddress } from '#lib/server/http/client-address.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 /**
@@ -51,7 +52,7 @@ export const actions: Actions = {
 				{
 					userId: event.locals.user!.id,
 					email: event.locals.user!.email,
-					ip: event.getClientAddress()
+					ip: readAddress(event.getClientAddress)
 				},
 				values
 			);

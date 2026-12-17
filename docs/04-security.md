@@ -133,6 +133,14 @@ The single highest-severity risk. Defence in depth:
   composition rules.
 - Rate limits on login, magic-link request, and invitation acceptance
   (`01-server-client-contract.md` §5). Login failures are logged to `audit_event`.
+- **One limiter, in `hooks.server.ts`.** better-auth's own is off: it reads the
+  address from `X-Forwarded-For` by its own rules, counts everybody as one when
+  it cannot, and counts links that worked. Ours counts an attempt first and gives
+  it back when it ends in a session, so a community signing in together on one
+  connection is not refused and a guess costs what it always did. A refused link
+  was never tried and still works. The address is what `ADDRESS_HEADER` names
+  (README, Deployment): a wrong setting makes it forgeable, a missing one shares
+  one allowance. `tests/integration/sign-in-together.test.ts`.
 - **Invitations**: single-use token, hashed at rest, 7-day expiry, bound to the
   invited email, and consumed inside a transaction. Accepting an invite for a
   different email address fails. The invited role is validated against the two

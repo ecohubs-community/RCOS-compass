@@ -118,6 +118,7 @@ variable, rather than start wrong (`src/lib/server/config.ts`).
 | `DATABASE_URL` | `file:/absolute/path/data/compass.db` — outside the document root, outside anything a redeploy replaces and, on Plesk, outside the webspace (Backups, below) |
 | `UPLOAD_DIR` | `/absolute/path/data/uploads`, beside the database |
 | `SMTP_URL`, `MAIL_FROM` | not checked at boot, but verification links are the only way in; without mail nobody can sign up |
+| `ADDRESS_HEADER` | behind a proxy: the header it puts the visitor's address in (*The visitor's address*, below). Not checked at boot; the log warns when it is missing |
 | `ADMIN_EMAILS` | platform admins; empty means no admin console |
 | `CONTACT_EMAIL` | the address the landing page's "Request pilot access" and Contact links write to; empty hides them |
 
@@ -138,6 +139,29 @@ answers 404 until both are done. Safe to run again after adding an address.
 **one** process — the job worker and the hourly sweep live inside it, so a pool
 of several processes, or one that is stopped when idle, breaks background work;
 and that `/healthz` answers once it is up. Migrations run on every start.
+
+**The visitor's address.** Failed sign-ins and failed links are limited per
+address, so the application has to know it. Behind a proxy the connection comes
+from the proxy, and without `ADDRESS_HEADER` everybody counts as one visitor: ten
+wrong passwords in a quarter of an hour, from anyone, then refuse the whole
+instance. The log says `no client address` once after a start when that is so.
+
+Name a header the proxy **always overwrites**. One it passes on as it came lets
+anybody choose the address they are counted by. Where nginx answers first and
+hands over to Apache, as Plesk does by default, that is normally `X-Real-IP`, so
+`ADDRESS_HEADER=x-real-ip`; with nginx switched off, nothing sets it. A server
+that visitors reach directly needs no header and must not set this.
+
+Check both halves after setting it, in the IP column of `/admin/audit`:
+
+1. Enter a wrong password from a phone on mobile data. The entry must show that
+   phone's public address, not `unknown`, `127.0.0.1` or the server's own.
+2. Send a made-up address from another machine. The entry must show that
+   machine's real address, not `192.0.2.1`:
+
+```bash
+curl -o /dev/null -H 'Origin: https://compass.example.org' -H 'X-Real-IP: 192.0.2.1' -H 'X-Forwarded-For: 192.0.2.1' -d 'email=nobody@example.org&password=not-a-password' 'https://compass.example.org/sign-in?/password'
+```
 
 **Plesk's web application firewall.** With the Comodo rule set, rule `243420` (a
 2015 Eclipse Jetty fix) turns every 400 an application sends into a bare 403. In
