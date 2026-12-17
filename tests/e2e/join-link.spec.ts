@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { seed, signIn, visit, type Fixture } from './support.js';
+import { fromOwnAddress, seed, signIn, visit, type Fixture } from './support.js';
 
 /**
  * A community's join link, end to end. `openspec/changes/pilot-blockers`, the
@@ -47,11 +47,11 @@ async function askAndConfirm(
 	await expect(visitor.getByRole('heading', { name: 'Check your inbox' })).toBeVisible();
 
 	const minted = await visitor.request.post('/__test/verification-link', {
-		data: { email, callbackURL: '/join' }
+		data: { email, callbackURL: '/join?from=mail' }
 	});
 	expect(minted.ok()).toBe(true);
 	await visitor.goto((await minted.json()).url);
-	await expect(visitor).toHaveURL(/\/join$/);
+	await expect(visitor).toHaveURL(/\/join\?from=mail$/);
 	// The owner of the address, signed in by its mail, chooses the password.
 	await expect(visitor.getByRole('heading', { name: 'Choose a password' })).toBeVisible();
 	expect((await scan(visitor)).violations, 'the password step').toEqual([]);
@@ -174,6 +174,30 @@ test.describe('the join link', () => {
 		await context.close();
 	});
 
+	test('a confirmation link followed a second time says so', async ({ page, browser }) => {
+		test.slow();
+		const { fixture, link } = await stewardWithLink(page);
+		const email = `twice-${fixture.slug}@valle-verde.test`;
+		const { context } = await askAndConfirm(browser, link, email, 'Twice Told', {
+			choosePassword: false
+		});
+		await context.close();
+
+		// Another browser, and the password never chosen.
+		const elsewhere = await browser.newContext();
+		const visitor = await elsewhere.newPage();
+		const minted = await visitor.request.post('/__test/verification-link', {
+			data: { email, callbackURL: '/join?from=mail' }
+		});
+		await visit(visitor, (await minted.json()).url);
+
+		await expect(
+			visitor.getByRole('heading', { name: 'This link has expired or was already used' })
+		).toBeVisible();
+		await expect(visitor.getByRole('button', { name: 'Send me a new link' })).toBeVisible();
+		await elsewhere.close();
+	});
+
 	test('an expired link is replaced without scripts too @no-js', async ({ page }) => {
 		const minted = await page.request.post('/__test/verification-link', {
 			data: { email: 'nobody@valle-verde.test', callbackURL: '/join', expired: true }
@@ -193,6 +217,7 @@ test.describe('the join link', () => {
 		const used = new URL('/api/auth/magic-link/verify', link);
 		used.searchParams.set('token', 'used-already');
 		used.searchParams.set('callbackURL', new URL(link).pathname);
+		await fromOwnAddress(visitor);
 		await visit(visitor, used.toString());
 
 		await expect(

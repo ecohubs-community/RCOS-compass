@@ -30,6 +30,12 @@
 		>
 			{m.sign_in_link_sent({ email: form.email })}
 		</p>
+	{:else if data.linkFailed && !form}
+		<p
+			class="border-attention/40 bg-attention-subtle text-fg mt-6 rounded-(--radius-control) border px-3 py-2"
+		>
+			{m.sign_in_link_failed()}
+		</p>
 	{/if}
 
 	<form

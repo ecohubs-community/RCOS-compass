@@ -42,6 +42,19 @@ export async function visit(page: Page, url: string) {
 	await page.locator('html[data-hydrated]').waitFor({ state: 'attached', timeout: 15_000 });
 }
 
+/**
+ * Browse from an address of one's own, before following a sign-in link.
+ *
+ * The library answers five sign-in links a minute from one address and refuses
+ * the sixth, with a page of JSON. Without a proxy in front it knows no address
+ * and counts everybody together, so the tests of one run would refuse each
+ * other. Different people, as here, come from different places.
+ */
+export async function fromOwnAddress(page: Page) {
+	const part = () => 1 + Math.floor(Math.random() * 254);
+	await page.setExtraHTTPHeaders({ 'x-forwarded-for': `10.${part()}.${part()}.${part()}` });
+}
+
 export async function signIn(page: Page, email: string, password: string) {
 	await visit(page, '/sign-in');
 
