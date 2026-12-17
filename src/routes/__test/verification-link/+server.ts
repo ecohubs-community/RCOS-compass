@@ -17,6 +17,8 @@ import type { RequestHandler } from './$types';
  * The destination is the caller's choice, not the mail's. What a real mail
  * carries is checked in `tests/integration/join-page.test.ts`.
  *
+ * `expired` mints one whose hour is already over, for what the page says then.
+ *
  * Gated on `ALLOW_TEST_ROUTES`, like the seed. It never exists in production.
  */
 export const POST: RequestHandler = async ({ request }) => {
@@ -25,9 +27,16 @@ export const POST: RequestHandler = async ({ request }) => {
 	const body = (await request.json().catch(() => ({}))) as {
 		email?: string;
 		callbackURL?: string;
+		expired?: boolean;
 	};
 	if (!body.email) error(400, 'email is required');
-	const token = await createEmailVerificationToken(config.BETTER_AUTH_SECRET, body.email);
+	const token = await createEmailVerificationToken(
+		config.BETTER_AUTH_SECRET,
+		body.email,
+		undefined,
+		// Seconds. Left out, the library's own hour.
+		body.expired ? -60 : undefined
+	);
 	const url = new URL('/api/auth/verify-email', config.PUBLIC_APP_URL);
 	url.searchParams.set('token', token);
 	url.searchParams.set('callbackURL', body.callbackURL ?? '/');

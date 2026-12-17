@@ -47,6 +47,13 @@
 		<h1 class="text-section font-medium">
 			{m.join_heading({ community: data.communityName })}
 		</h1>
+		{#if data.linkFailed}
+			<p
+				class="border-attention/40 bg-attention-subtle text-fg mt-4 rounded-(--radius-control) border px-3 py-2"
+			>
+				{m.join_link_failed_notice()}
+			</p>
+		{/if}
 		<p class="text-fg-secondary mt-3">{m.join_intro({ community: data.communityName })}</p>
 
 		{#if form?.full}
