@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import yaml from 'js-yaml';
@@ -490,9 +490,14 @@ describe('the vendored copy is pinned to its source', () => {
 
 	it('fails on a reader question about nothing, or with an empty text, and names it', () => {
 		type Question = { id: string; ref?: string; answer: string; bad?: string[] };
-		const file = join(standardRoot, 'rcos-core', '0.1', 'specSections.yaml');
-		const original = readFileSync(file, 'utf8');
-		const specs = yaml.load(original) as {
+		// On a copy, not in place: other test files read these questions while
+		// this one runs.
+		const dir = mkdtempSync(join(tmpdir(), 'rcos-check-'));
+		cpSync(standardRoot, join(dir, 'standard'), { recursive: true });
+		cpSync(join(repoRoot, 'scripts/check-standard.mjs'), join(dir, 'scripts/check-standard.mjs'));
+		symlinkSync(join(repoRoot, 'node_modules'), join(dir, 'node_modules'));
+		const file = join(dir, 'standard', 'rcos-core', '0.1', 'specSections.yaml');
+		const specs = yaml.load(readFileSync(file, 'utf8')) as {
 			ref: string;
 			i18n: Record<string, { questions: Question[] }>;
 		}[];
@@ -503,7 +508,7 @@ describe('the vendored copy is pinned to its source', () => {
 		question('es', 'obligation-without-right').answer = ' ';
 		writeFileSync(file, yaml.dump(specs, { lineWidth: 100, noRefs: true, sortKeys: false }));
 		try {
-			run();
+			execFileSync('node', ['scripts/check-standard.mjs'], { cwd: dir, encoding: 'utf8' });
 			expect.unreachable('the reader question check should have failed');
 		} catch (error) {
 			const output = String((error as { stdout?: string; stderr?: string }).stderr ?? '');
@@ -515,7 +520,7 @@ describe('the vendored copy is pinned to its source', () => {
 			);
 			expect(output).toContain('question "obligation-without-right" (es): answer is empty');
 		} finally {
-			writeFileSync(file, original);
+			rmSync(dir, { recursive: true, force: true });
 		}
 	});
 
