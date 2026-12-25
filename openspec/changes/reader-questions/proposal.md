@@ -22,7 +22,7 @@ where the clause is quoted.
   opens from a clause reference.
 - **`check:standard`** validates the questions.
 
-Version: `0.23.7 → 0.24.0` — members can read something they could not before.
+Version: `0.23.8 → 0.24.0` — members can read something they could not before.
 
 ## Capabilities
 
