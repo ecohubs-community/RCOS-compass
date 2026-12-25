@@ -135,6 +135,39 @@ export type GlossaryTerm = {
 	definedBy?: string;
 };
 
+/**
+ * A question readers ask about a clause, and RCOS's answer in plain words.
+ * An explanation, not normative text. Where RCOS gives examples, `good` meet the
+ * rule and `bad` do not, each saying why.
+ */
+export type PublishedQuestion = {
+	/** Unique within its spec section, and the same in every locale. */
+	id: string;
+	question: string;
+	answer: string;
+	good?: string[];
+	bad?: string[];
+	/** The clause it explains; for a few, a whole spec section or nothing (null). */
+	ref?: string | null;
+};
+
+/** One reader question about a clause, in one language, its examples possibly empty. */
+export type ReaderQuestion = {
+	id: string;
+	ref: string;
+	question: string;
+	answer: string;
+	good: string[];
+	bad: string[];
+};
+
+/** One numbered section of the specification itself, not of a template. */
+export type SpecSection = {
+	ref: string;
+	layer: number;
+	i18n: Record<Locale, { title: string; inShort?: string; questions?: PublishedQuestion[] }>;
+};
+
 export type StandardMeta = {
 	standard: StandardId;
 	version: Version;
@@ -168,6 +201,8 @@ export type Standard = {
 	sections: Section[];
 	artifacts: Artifact[];
 	glossary: GlossaryTerm[];
+	/** Empty for a standard that publishes no `specSections.yaml`. */
+	specSections: SpecSection[];
 	annotations: Record<string, Annotation>;
 };
 

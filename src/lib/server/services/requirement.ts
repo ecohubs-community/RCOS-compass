@@ -1,4 +1,4 @@
-import type { Locale, Normativity, StandardView } from '../standard/index.js';
+import type { Locale, Normativity, ReaderQuestion, StandardView } from '../standard/index.js';
 
 /**
  * What the standard asks of one section — the "The requirement" column of
@@ -41,6 +41,8 @@ export type Requirement = {
 	layer: number | null;
 	/** Owned first, then referenced; each in the standard's order. */
 	clauses: RequirementClause[];
+	/** What readers ask about those clauses, in the same order. RCOS's explanations. */
+	readerQuestions: ReaderQuestion[];
 	whyItMatters: string | null;
 	whatToDefine: string | null;
 	notHere: ElsewhereSection[];
@@ -145,6 +147,7 @@ export function requirementFor(
 		artifactTitle: artifact ? view.localise(artifact.i18n, locale).value.title : null,
 		layer: artifact?.layer ?? null,
 		clauses,
+		readerQuestions: clauses.flatMap((clause) => view.readerQuestions(clause.ref, locale)),
 		whyItMatters: localised.whyItMatters,
 		whatToDefine: localised.whatToDefine,
 		notHere: elsewhere.map((key) => ({

@@ -52,7 +52,8 @@ docs/                        these documents
 standard/                    RCOS as data — YAML, versioned (UI spec §8, docs/09)
   rcos-core/0.1/             clauses, sections, artifacts, glossary, meta, specSections (.yaml) and
                              schema.json — vendored byte for byte; sections carry the Path
-                             question, prompts and examples per locale
+                             question, prompts and examples per locale; specSections carries the
+                             reader questions shown beside a clause
     annotations.yaml         Compass's own, outside the manifest: effort and dependency edges
   rcos-module-*/<version>/   same shape — post-MVP content, MVP-ready loader
   upstream-manifest.json     sha256 per vendored file; `pnpm check:standard` holds the copy to it
