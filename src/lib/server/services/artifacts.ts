@@ -357,29 +357,27 @@ export function listArtifacts(
 	);
 	const locale = ctx.community.locale as 'en';
 
-	const artifacts: ArtifactRow[] = standard.view.artifacts
-		.map((artifact) => {
-			const progress = progressOf(standard, artifact.key, answered);
-			const text = standard.view.localise(artifact.i18n, locale).value;
-			return {
-				key: artifact.key,
-				title: text.title ?? artifact.key,
-				summary: text.summary,
-				layer: artifact.layer,
-				mandatory: artifact.mandatory,
-				authored: progress.authored,
-				answered: progress.answered,
-				percent:
-					progress.authored === 0 ? 0 : Math.round((progress.answered / progress.authored) * 100),
-				started: standard.view
-					.requiredSectionsOf(artifact.key)
-					.some((section) => answers.get(section.key)?.adopted),
-				complete: progress.complete,
-				published: published.has(artifact.key),
-				firstMissing: progress.missing[0] ?? null
-			};
-		})
-		.sort((a, b) => (a.layer ?? 99) - (b.layer ?? 99) || a.title.localeCompare(b.title));
+	const artifacts: ArtifactRow[] = standard.view.artifacts.map((artifact) => {
+		const progress = progressOf(standard, artifact.key, answered);
+		const text = standard.view.localise(artifact.i18n, locale).value;
+		return {
+			key: artifact.key,
+			title: text.title ?? artifact.key,
+			summary: text.summary,
+			layer: artifact.layer,
+			mandatory: artifact.mandatory,
+			authored: progress.authored,
+			answered: progress.answered,
+			percent:
+				progress.authored === 0 ? 0 : Math.round((progress.answered / progress.authored) * 100),
+			started: standard.view
+				.requiredSectionsOf(artifact.key)
+				.some((section) => answers.get(section.key)?.adopted),
+			complete: progress.complete,
+			published: published.has(artifact.key),
+			firstMissing: progress.missing[0] ?? null
+		};
+	});
 
 	const required = artifacts.filter((a) => a.mandatory);
 	return {
