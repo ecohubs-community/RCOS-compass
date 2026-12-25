@@ -11,7 +11,11 @@ import {
 	artifactProgress,
 	incompleteMandatoryArtifacts
 } from '../../src/lib/server/services/completeness.js';
-import { createDefinition } from '../../src/lib/server/services/definitions.js';
+import { outwardClaim } from '../../src/lib/server/services/claim.js';
+import {
+	createDefinition,
+	newDefinitionChoices
+} from '../../src/lib/server/services/definitions.js';
 import { addProposal, openDiscussion } from '../../src/lib/server/services/discussions.js';
 import {
 	publish,
@@ -301,6 +305,33 @@ describe('the adopted text', () => {
 });
 
 describe('the Artifacts list', () => {
+	it('follows the standard’s order in every language', () => {
+		const layerOne = [
+			'membership-state-registry',
+			'onboarding-protocol',
+			'membership-agreement',
+			'exit-protocol'
+		];
+		const keys = (on: Ctx) =>
+			listArtifacts(on, { db })!
+				.artifacts.filter((a) => a.layer === 1)
+				.map((a) => a.key);
+		expect(keys(memberCtx)).toEqual(layerOne);
+		// By title this list changed with the language it was read in.
+		const german = { ...ctx.community, locale: 'de' };
+		expect(keys({ ...memberCtx, community: german })).toEqual(layerOne);
+
+		// The same order wherever artifacts are named: what is missing outwardly,
+		// and what a local rule can be attached to.
+		const everywhere = listArtifacts(ctx, { db })!.artifacts;
+		expect(outwardClaim(ctx, { db })!.missing.map((a) => a.artifactKey)).toEqual(
+			everywhere.filter((a) => a.mandatory).map((a) => a.key)
+		);
+		expect(newDefinitionChoices(ctx, { db }).artifacts.map((a) => a.key)).toEqual(
+			everywhere.map((a) => a.key)
+		);
+	});
+
 	it('counts required artifacts the way the sidebar does, and optional ones apart', () => {
 		adoptSection(PRIMARY);
 		const listed = listArtifacts(memberCtx, { db })!;
