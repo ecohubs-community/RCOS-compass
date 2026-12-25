@@ -2,6 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
+import { strToU8, unzipSync, zipSync } from 'fflate';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Ctx } from '../../src/lib/server/auth/guard.js';
 import { fixedClock } from '../../src/lib/server/clock.js';
@@ -11,6 +12,7 @@ import { document, passage } from '../../src/lib/server/db/schema/documents.js';
 import { runExtraction } from '../../src/lib/server/documents/extract-job.js';
 import {
 	docxBlocks,
+	extract,
 	ExtractionFailed,
 	ExtractionUnavailable,
 	linesOf,
@@ -404,6 +406,26 @@ describe('a hostile document fails, visibly and completely', () => {
 		expect(() => odtParagraphs('<!DOCTYPE x [<!ENTITY a "boom">]><text:p>&a;</text:p>')).toThrow(
 			ExtractionFailed
 		);
+	});
+
+	it('reads a Word file whose embedded style map is built to hang the parser', async () => {
+		// GHSA-fp33-4hh4-xjj5: mammoth reads a style map out of the uploaded file
+		// itself, and with an unterminated string of backslashes there the work grew
+		// exponentially. The deadline ended it, after a whole reading's worth of
+		// CPU; the file's own words are what a member should get.
+		const path = join(uploadDir, 'style-map.docx');
+		writeFileSync(
+			path,
+			zipSync({
+				...unzipSync(new Uint8Array(docx(['Quiet hours apply.']))),
+				'mammoth/style-map': strToU8(`p[style-name='${'\\'.repeat(80)}`)
+			})
+		);
+
+		expect(await extract(path, 'docx', 5_000)).toMatchObject({
+			kind: 'extracted',
+			passages: [{ text: 'Quiet hours apply.' }]
+		});
 	});
 
 	it('stops at the deadline, with a message about the deadline', async () => {

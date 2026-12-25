@@ -91,6 +91,10 @@ test.describe('a discussion', () => {
 			'Exit procedures MUST be explicit, documented, and non-punitive.'
 		);
 
+		// The instructions talk about the template's text, which is not shown here.
+		await sheet.getByText('What to define here', { exact: true }).click();
+		await expect(sheet.getByText(/RCOS wrote this for its template/)).toBeVisible();
+
 		await sheet.getByText('What NOT to define here').click();
 		await expect(sheet.getByText('Forced Exit', { exact: true })).toBeVisible();
 		await expect(sheet.getByText('Asset, Role, and Responsibility Separation')).toBeVisible();

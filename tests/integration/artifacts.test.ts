@@ -102,7 +102,11 @@ describe('the artifact page', () => {
 		expect(detail).toMatchObject({ answered: 0, authored: 3, percent: 0, complete: false });
 		expect(
 			detail.sections.find((s) => s.key === 'purpose-charter.ratification-record')
-		).toMatchObject({ counted: false, optional: false });
+		).toMatchObject({
+			counted: false,
+			optional: false,
+			disposition: 'filled_from_decision'
+		});
 		// Listed and writable, but RCOS-Core does not require it: never a gap.
 		expect(detail.sections.find((s) => s.key === NON_GOALS)).toMatchObject({
 			counted: false,
@@ -112,6 +116,20 @@ describe('the artifact page', () => {
 		expect(detail.blockers.filter((b) => b.kind === 'missing')).toHaveLength(3);
 		expect(detail.blockers.map((b) => b.sectionKey)).not.toContain(NON_GOALS);
 		expect(detail.publication).toBe('nothing_adopted');
+	});
+
+	it('lists the signature block as a record, never as a gap', () => {
+		const signatures = 'membership-agreement.signatures';
+		const detail = artifactDetail(memberCtx, 'membership-agreement', { db });
+		// The page words the reason from this: a signature is not a decision.
+		expect(detail.sections.find((s) => s.key === signatures)).toMatchObject({
+			counted: false,
+			optional: false,
+			disposition: 'instance_record',
+			definitions: []
+		});
+		expect([detail.answered, detail.authored]).toEqual([0, 6]);
+		expect(detail.blockers.map((b) => b.sectionKey)).not.toContain(signatures);
 	});
 
 	it('counts what readiness counts, and shows the share of sections', () => {

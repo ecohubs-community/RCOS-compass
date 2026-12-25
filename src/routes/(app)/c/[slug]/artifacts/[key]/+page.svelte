@@ -22,6 +22,12 @@
 	 * is listed but never counted, so it never shows as a gap.
 	 */
 	const counted = $derived(a.sections.filter((section) => section.counted));
+	/** Why a section nobody writes is not counted. A signature is not a decision. */
+	const notCounted = {
+		filled_from_decision: m.artifact_not_counted,
+		instance_record: m.artifact_not_counted_record,
+		derived: m.artifact_not_counted_summary
+	};
 	const publicationLabel = $derived(
 		{
 			public: m.artifact_public,
@@ -122,8 +128,8 @@
 									{#if section.optional}
 										<span class="text-fg-muted text-meta">{m.section_optional()}</span>
 									{/if}
-								{:else}
-									<span class="text-fg-muted text-meta">{m.artifact_not_counted()}</span>
+								{:else if section.disposition !== 'authored'}
+									<span class="text-fg-muted text-meta">{notCounted[section.disposition]()}</span>
 								{/if}
 							</div>
 							{#if section.counted || section.optional}

@@ -5,7 +5,8 @@ import {
 	guideFor,
 	obligationOf,
 	requirementFor,
-	standardName
+	standardName,
+	templateHints
 } from '../../src/lib/server/services/requirement.js';
 
 /**
@@ -30,7 +31,7 @@ describe('requirementFor', () => {
 			'Exit procedures MUST be explicit, documented, and non-punitive.'
 		);
 		expect(shown.whyItMatters).toMatch(/^A community that is hard to leave/);
-		expect(shown.whatToDefine).toMatch(/^Describe the channel for submitting exit/);
+		expect(shown.whatToDefine).toMatch(/describe the channel for submitting exit/);
 	});
 
 	it('lists the other sections of the template as what not to define here', () => {
@@ -116,6 +117,10 @@ describe('guideFor', () => {
 		});
 		expect(guide.examples.slice(1)).toEqual([
 			{
+				text: 'Handover request, if any (e.g. two weeks to hand over roles); it does not delay or prevent the exit.',
+				source: 'template'
+			},
+			{
 				text: 'Time-to-revocation of access (e.g. within 24 hours of confirmation).',
 				source: 'template'
 			},
@@ -130,6 +135,29 @@ describe('guideFor', () => {
 		expect(guide.prompts.at(-1)).toMatch(/temporary or emergency authority/);
 	});
 
+	it('leaves out table cells that end with a full stop too', () => {
+		const hints = (key: string) =>
+			guideFor(view, key, 'en')!
+				.examples.filter((e) => e.source === 'template')
+				.map((e) => e.text);
+		// Each obligation is a row: what, how much, and the right that belongs to it.
+		const obligations = hints('membership-agreement.member-obligations');
+		expect(obligations).toContain(
+			'Obligation 1, e.g. contribute to the community in at least one recognized category.'
+		);
+		expect(obligations).not.toContain('e.g. 8 hours per month.');
+		// Every cell of this table is a bare "e.g. …", so none reads on its own.
+		expect(hints('identity-constraints-register.active-identity-constraints')).toEqual([]);
+	});
+
+	it('leaves out the rest of a sentence only the template starts', () => {
+		const lines = [
+			'how, e.g. in writing or in person, with a support person; minimum response window, e.g. 30 days.',
+			'Maximum duration, e.g. X days.'
+		];
+		expect(templateHints(lines, lines)).toEqual(['Maximum duration, e.g. X days.']);
+	});
+
 	it('gives the sub-questions and examples in the community’s language', () => {
 		const guide = guideFor(view, 'exit-protocol.voluntary-exit', 'de')!;
 		const german = view.guidance('exit-protocol.voluntary-exit', 'de')!;
@@ -142,7 +170,7 @@ describe('guideFor', () => {
 
 	it('shows the template hints in the community’s language', () => {
 		const guide = guideFor(view, 'exit-protocol.voluntary-exit', 'de')!;
-		expect(guide.examples.filter((e) => e.source === 'template')[0]!.text).toBe(
+		expect(guide.examples.filter((e) => e.source === 'template').map((e) => e.text)).toContain(
 			'Frist bis zum Entzug des Zugangs (z. B. innerhalb von 24 Stunden nach Bestätigung).'
 		);
 	});
@@ -154,7 +182,10 @@ describe('guideFor', () => {
 			.map((section) => ({ key: section.key, guide: guideFor(view, section.key, 'en') }))
 			.filter(({ guide }) => !guide || guide.prompts.length < 2 || guide.examples.length === 0)
 			.map(({ key }) => key);
-		expect(thin).toEqual([]);
+		// RCOS publishes no example for this one, and its template's only hint is
+		// now a fragment. Take it out of here when upstream publishes one.
+		expect(thin).toEqual(['governance-protocol.safeguards-and-failure-modes']);
+		expect(guideFor(view, thin[0]!, 'en')!.prompts.length).toBeGreaterThan(1);
 	});
 
 	it('is nothing for a section the standard does not have', () => {

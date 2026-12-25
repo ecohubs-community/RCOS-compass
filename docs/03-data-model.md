@@ -333,16 +333,17 @@ untouched. Every surface says how many of its required clauses are answered and
 which are open, and the Path keeps it until none is.
 
 **Authored** is the section disposition the standard data carries
-(`docs/12-clause-ownership-report.md`). Of RCOS-Core 0.1's 118 sections, 94 are
-authored; the other 24 are not things a community writes, and counting them would
+(`docs/12-clause-ownership-report.md`). Of RCOS-Core 0.1's 119 sections, 94 are
+authored; the other 25 are not things a community writes, and counting them would
 put that much busywork between a community and compliance:
 
 - **19 `filled_from_decision`** — every Ratification Record. Compass writes it
   from the decision that adopted the artifact, at freeze time, so the record and
   the register cannot disagree. It is present in exports and on the public index;
   it is simply never asked for.
-- **4 `instance_record`** — a learning-log entry, two version-history lines, an
-  experiment outcome. These are the shape of an entry that recurs, one per event.
+- **5 `instance_record`** — a learning-log entry, two version-history lines, an
+  experiment outcome, and the Membership Agreement's signature block. These are
+  the shape of an entry that recurs, one per event or person.
 - **1 `derived`** — the Role Registry's summary table, generated from the roles
   defined below it.
 

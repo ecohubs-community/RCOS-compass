@@ -29,6 +29,14 @@ test.describe('an artifact has a page', () => {
 		await expect(page.getByText('Optional — not counted')).toBeVisible();
 		await expect(blockers.getByText('Non-Goals and Exclusions')).toHaveCount(0);
 
+		// A signature block is not written from a decision, and does not say so.
+		await visit(page, `/c/${slug}/artifacts/membership-agreement`);
+		await expect(page.locator('[id="section-membership-agreement.signatures"]')).toContainText(
+			'Filled in each time it is needed — not counted'
+		);
+		await expect(page.getByText('Written from a decision — not counted')).toHaveCount(1);
+		await expect(page.getByText('0 of 6 sections answered · 0%')).toBeVisible();
+
 		const scan = await new AxeBuilder({ page })
 			.withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
 			.analyze();

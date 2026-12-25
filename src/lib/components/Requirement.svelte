@@ -32,8 +32,9 @@
 	 *
 	 * Every word in it is the standard's: its clause text, its "why it matters"
 	 * and "what to define", and — under "What NOT to define here" — the sections
-	 * the standard itself assigns the neighbouring work to. Nothing is written by
-	 * the tool.
+	 * the standard itself assigns the neighbouring work to. The tool adds only
+	 * notes on how to read it: the instructions talk about the RCOS template
+	 * ("keep the first two points"), whose text is not on this screen.
 	 */
 	type Props = {
 		requirement: RequirementData;
@@ -111,6 +112,7 @@
 	<details class="mt-1">
 		<summary class="min-h-11 cursor-pointer py-2 font-medium">{m.requirement_what()}</summary>
 		<p class="text-fg-secondary mt-1">{requirement.whatToDefine}</p>
+		<p class="text-fg-muted text-meta mt-2">{m.requirement_what_note()}</p>
 	</details>
 {/if}
 {#if requirement.notHere.length > 0}

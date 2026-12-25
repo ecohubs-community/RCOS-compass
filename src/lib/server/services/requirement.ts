@@ -194,10 +194,12 @@ export type Guide = { prompts: string[]; examples: GuideExample[] };
 /**
  * The template's own hints that read as an answer on their own.
  *
- * Its placeholders are form fields: "e.g. within 24 hours of confirmation." is
- * a useful hint, "e.g. Finance Steward" is a table cell that means nothing out
- * of its row. The template ends its sentences with a full stop and its cells
- * without one, so: lines with "e.g.", ending in a full stop, without "...".
+ * Its placeholders are form fields: "Maximum duration, e.g. X days." is a useful
+ * hint, "e.g. 8 hours per month." is a table cell that means nothing out of its
+ * row, and "how, e.g. in writing." continues a sentence only the template holds.
+ * A full stop does not tell them apart — cells have one too — but the start
+ * does: a hint opens with a capital and says what it is an example of before
+ * its "e.g.". So: starts and ends like a sentence, has an "e.g.", no "...".
  *
  * Chosen by the English line and shown in the community's language: each
  * translation marks an example its own way ("z. B.", "p. ej.", "por exemplo"),
@@ -205,7 +207,7 @@ export type Guide = { prompts: string[]; examples: GuideExample[] };
  */
 export function templateHints(english: readonly string[], shown: readonly string[]): string[] {
 	return english.flatMap((line, index) =>
-		/\be\.g\./.test(line) && !line.includes('...') && line.trim().endsWith('.')
+		/^\p{Lu}.*\be\.g\..*\.$/su.test(line.trim()) && !line.includes('...')
 			? [shown[index] ?? line]
 			: []
 	);

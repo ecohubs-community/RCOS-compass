@@ -4,6 +4,7 @@ import { ctxCan, requirePermission, type Ctx } from '../auth/guard.js';
 import { getDb, type Db } from '../db/index.js';
 import { definition, type Definition } from '../db/schema/definitions.js';
 import type { DefinitionStatus } from '../../shared/definition-status.js';
+import type { SectionDisposition } from '../standard/types.js';
 import { anonymousIn, asSignedIn } from '../auth/audience.js';
 import { activeStandardView, answeredIn, openWorkBySection, progressOf } from './completeness.js';
 import { publishedArtifacts } from './public-index.js';
@@ -58,6 +59,8 @@ export type ArtifactSection = {
 	counted: boolean;
 	/** Written by the community if it wants to; never counted, never a blocker. */
 	optional: boolean;
+	/** What the section is — for one nobody writes, why it is not counted. */
+	disposition: SectionDisposition;
 	/** Every required clause answered, or a definition adopted where none is required. */
 	answered: boolean;
 	/** The section's own status — not to be drawn while `partly` is set. */
@@ -155,6 +158,7 @@ export function artifactDetail(ctx: Ctx, key: string, options: { db?: Db } = {})
 				.sort(compareRefs),
 			counted: requiredKeys.has(section.key),
 			optional: authoredKeys.has(section.key) && !requiredKeys.has(section.key),
+			disposition: section.disposition,
 			answered: answered.has(section.key),
 			status: state?.status ?? 'not_started',
 			partly: state?.partly ?? null,
