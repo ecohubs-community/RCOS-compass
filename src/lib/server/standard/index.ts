@@ -135,12 +135,17 @@ export class StandardView {
 	readonly #clausesByKey = new Map<string, Clause>();
 	readonly #clausesByRef = new Map<string, Clause>();
 	readonly #sectionsByKey = new Map<string, Section>();
+	readonly #artifacts: readonly Artifact[];
 	readonly #artifactsByKey = new Map<string, Artifact>();
 	readonly #glossaryByKey = new Map<string, GlossaryTerm>();
 	readonly #questionsByRef = new Map<string, { spec: SpecSection; published: PublishedQuestion }[]>();
 
 	constructor(private readonly standard: Standard) {
 		this.meta = standard.meta;
+		// A copy: the loaded standard is cached and shared.
+		this.#artifacts = [...standard.artifacts].sort(
+			(a, b) => (a.layer ?? Infinity) - (b.layer ?? Infinity) || a.order - b.order
+		);
 		for (const clause of standard.clauses) {
 			this.#clausesByKey.set(clause.key, clause);
 			this.#clausesByRef.set(clause.ref, clause);
@@ -163,8 +168,13 @@ export class StandardView {
 	get sections(): readonly Section[] {
 		return this.standard.sections;
 	}
+	/**
+	 * By layer, then in the order the standard publishes — the order a community
+	 * uses them in. The vendored file is alphabetical, so every list of artifacts
+	 * reads this rather than sorting for itself.
+	 */
 	get artifacts(): readonly Artifact[] {
-		return this.standard.artifacts;
+		return this.#artifacts;
 	}
 	get glossary(): readonly GlossaryTerm[] {
 		return this.standard.glossary;
@@ -222,7 +232,7 @@ export class StandardView {
 	}
 
 	mandatoryArtifacts(): Artifact[] {
-		return this.standard.artifacts.filter((a) => a.mandatory);
+		return this.#artifacts.filter((a) => a.mandatory);
 	}
 
 	/**

@@ -21,6 +21,23 @@ test.describe('the artifacts a community owes', () => {
 		// Twenty-two in core 0.1, twenty-one of them required.
 		await expect(list.getByRole('listitem')).toHaveCount(22);
 
+		// In the standard's order, here and on the Standard page: how somebody
+		// joins comes before how they leave.
+		const inOrder = [
+			'Membership State Registry',
+			'Onboarding Protocol',
+			'Membership Agreement',
+			'Exit & Separation Protocol'
+		];
+		const layerOne = (titles: string[]) =>
+			titles.map((title) => title.trim()).filter((title) => inOrder.includes(title));
+		expect(layerOne(await list.getByRole('heading').allTextContents())).toEqual(inOrder);
+		await visit(page, `/c/${fixture.slug}/standard`);
+		const headings = page.locator('main').getByRole('heading', { level: 2 });
+		await expect(headings.filter({ hasText: 'Exit & Separation Protocol' })).toBeVisible();
+		expect(layerOne(await headings.allTextContents())).toEqual(inOrder);
+		await visit(page, `/c/${fixture.slug}/artifacts`);
+
 		// A day-one community has started nothing, and the page says so in words
 		// rather than leaving twenty-two rows to be read for it.
 		// The headline counts required artifacts, as the sidebar does; the optional

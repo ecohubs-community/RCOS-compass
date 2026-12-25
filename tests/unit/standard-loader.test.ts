@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
 	StandardView,
 	UnknownStandardError,
+	type Artifact,
 	clearStandardViews,
 	getStandard,
 	loadStandard
@@ -267,6 +268,46 @@ describe('optional sections', () => {
 				expect(view.clauseByRef(ref)!.normativity, `${section.key} owns ${ref}`).not.toBe('MUST');
 			}
 		}
+	});
+});
+
+describe('the order of artifacts', () => {
+	const keysOf = (layer: number) =>
+		view.artifacts.filter((a) => a.layer === layer).map((a) => a.key);
+
+	it('is the one the standard publishes, not the one of the file', () => {
+		expect(keysOf(1)).toEqual([
+			'membership-state-registry',
+			'onboarding-protocol',
+			'membership-agreement',
+			'exit-protocol'
+		]);
+		expect(keysOf(5)).toEqual(['role-registry', 'meeting-templates', 'operations-manual']);
+		const layers = view.artifacts.map((a) => a.layer!);
+		expect(layers).toEqual([...layers].sort((a, b) => a - b));
+	});
+
+	it('puts an artifact without a layer last, and leaves the loaded data alone', () => {
+		const loaded = loadStandard('rcos-core', '0.1', { root: standardRoot });
+		const artifact = (key: string, layer: number | null, order: number): Artifact => ({
+			...loaded.artifacts[0]!,
+			key,
+			layer,
+			order
+		});
+		const artifacts = [
+			artifact('loose', null, 0),
+			artifact('b', 1, 1),
+			artifact('a', 1, 0),
+			artifact('z', 0, 5)
+		];
+		const sorted = new StandardView({ ...loaded, artifacts });
+		expect(sorted.artifacts.map((a) => a.key)).toEqual(['z', 'a', 'b', 'loose']);
+		expect(artifacts[0]!.key).toBe('loose');
+	});
+
+	it('is what the mandatory ones are listed in too', () => {
+		expect(view.mandatoryArtifacts()).toEqual(view.artifacts.filter((a) => a.mandatory));
 	});
 });
 
