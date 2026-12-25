@@ -270,6 +270,51 @@ describe('optional sections', () => {
 	});
 });
 
+describe('reader questions', () => {
+	it('are served for the clause they name, in the language asked for', () => {
+		const [english] = view.readerQuestions('3.4.5', 'en');
+		expect(english).toMatchObject({
+			ref: '3.4.5',
+			question: 'Can we ask members to "help wherever needed"?'
+		});
+		expect(english!.good).toHaveLength(3);
+		expect(english!.bad).toHaveLength(3);
+
+		const [german] = view.readerQuestions('3.4.5', 'de');
+		expect(german!.id).toBe(english!.id);
+		expect(german!.question).not.toBe(english!.question);
+		expect(german!.bad).toHaveLength(3);
+	});
+
+	it('are empty for a clause without one, and have empty lists without examples', () => {
+		expect(view.readerQuestions('9.9.9', 'en')).toEqual([]);
+		expect(view.readerQuestions('2.1.4', 'en')).toEqual([
+			expect.objectContaining({ ref: '2.1.4', good: [], bad: [] })
+		]);
+	});
+
+	it('fall back whole, never an answer in one language under a question in another', () => {
+		const loaded = loadStandard('rcos-core', '0.1', { root: standardRoot });
+		const specSections = structuredClone(loaded.specSections);
+		for (const spec of specSections) spec.i18n.de!.questions = [];
+		const [shown] = new StandardView({ ...loaded, specSections }).readerQuestions('3.4.5', 'de');
+		expect(shown).toEqual(view.readerQuestions('3.4.5', 'en')[0]);
+	});
+
+	it('are optional: a standard without the file still loads', () => {
+		const dir = mkdtempSync(join(tmpdir(), 'rcos-questions-'));
+		try {
+			cpSync(join(standardRoot, 'rcos-core'), join(dir, 'rcos-core'), { recursive: true });
+			rmSync(join(dir, 'rcos-core', '0.1', 'specSections.yaml'));
+			const without = getStandard('rcos-core', '0.1', { root: dir });
+			expect(without.clauseByRef('3.4.5')).toBeDefined();
+			expect(without.readerQuestions('3.4.5', 'en')).toEqual([]);
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+});
+
 describe('artifacts and sections', () => {
 	it('resolves an artifact to its sections in order', () => {
 		const sections = view.sectionsOf('membership-agreement');
@@ -397,6 +442,37 @@ describe('the vendored copy is pinned to its source', () => {
 			expect(output).toContain(
 				'purpose-charter.secondary-purposes: optional, but it owns MUST clause(s) 2.1.4'
 			);
+		} finally {
+			writeFileSync(file, original);
+		}
+	});
+
+	it('fails on a reader question about nothing, or with an empty text, and names it', () => {
+		type Question = { id: string; ref?: string; answer: string; bad?: string[] };
+		const file = join(standardRoot, 'rcos-core', '0.1', 'specSections.yaml');
+		const original = readFileSync(file, 'utf8');
+		const specs = yaml.load(original) as {
+			ref: string;
+			i18n: Record<string, { questions: Question[] }>;
+		}[];
+		const question = (locale: string, id: string) =>
+			specs.flatMap((s) => s.i18n[locale]!.questions).find((q) => q.id === id)!;
+		question('en', 'open-ended-obligation').ref = '9.9.9';
+		question('de', 'open-ended-obligation').bad = [''];
+		question('es', 'obligation-without-right').answer = ' ';
+		writeFileSync(file, yaml.dump(specs, { lineWidth: 100, noRefs: true, sortKeys: false }));
+		try {
+			run();
+			expect.unreachable('the reader question check should have failed');
+		} catch (error) {
+			const output = String((error as { stdout?: string; stderr?: string }).stderr ?? '');
+			expect(output).toContain(
+				'question "open-ended-obligation" (en): "9.9.9" is neither a clause nor a spec section'
+			);
+			expect(output).toContain(
+				'question "open-ended-obligation" (de): bad must be a list of non-empty text'
+			);
+			expect(output).toContain('question "obligation-without-right" (es): answer is empty');
 		} finally {
 			writeFileSync(file, original);
 		}

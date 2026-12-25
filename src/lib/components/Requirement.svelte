@@ -14,6 +14,14 @@
 			normativity: string;
 			body: string;
 		}[];
+		readerQuestions: {
+			id: string;
+			ref: string;
+			question: string;
+			answer: string;
+			good: string[];
+			bad: string[];
+		}[];
 		whyItMatters: string | null;
 		whatToDefine: string | null;
 		notHere: { sectionKey: string; title: string; question: string; refs: string[] }[];
@@ -24,6 +32,8 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import ClauseRef from '#lib/components/ui/ClauseRef.svelte';
 	import HelpTip from '#lib/components/ui/HelpTip.svelte';
+	import IconCheck from '~icons/tabler/check';
+	import IconX from '~icons/tabler/x';
 
 	/**
 	 * "The requirement" — design artboard 03's left column, and the sheet a
@@ -32,9 +42,11 @@
 	 *
 	 * Every word in it is the standard's: its clause text, its "why it matters"
 	 * and "what to define", and — under "What NOT to define here" — the sections
-	 * the standard itself assigns the neighbouring work to. The tool adds only
-	 * notes on how to read it: the instructions talk about the RCOS template
-	 * ("keep the first two points"), whose text is not on this screen.
+	 * the standard itself assigns the neighbouring work to. The questions about
+	 * the clauses are RCOS's too, but explanations rather than requirements, and
+	 * say so. The tool adds only notes on how to read it: the instructions talk
+	 * about the RCOS template ("keep the first two points"), whose text is not on
+	 * this screen.
 	 */
 	type Props = {
 		requirement: RequirementData;
@@ -102,6 +114,35 @@
 	</blockquote>
 {/each}
 
+{#snippet examples(heading: string, Icon: typeof IconCheck, entries: string[])}
+	{#if entries.length > 0}
+		<!-- The words tell the two lists apart; the icon only repeats them. -->
+		<p class="text-fg text-meta mt-3 flex items-center gap-1.5 font-medium">
+			<Icon class="h-3.5 w-3.5 flex-none" aria-hidden="true" />{heading}
+		</p>
+		<ul class="text-fg-secondary mt-1 flex list-disc flex-col gap-1.5 pl-5">
+			{#each entries as entry (entry)}<li>{entry}</li>{/each}
+		</ul>
+	{/if}
+{/snippet}
+
+{#if requirement.readerQuestions.length > 0}
+	<details class="mt-4">
+		<summary class="min-h-11 cursor-pointer py-2 font-medium">{m.requirement_questions()}</summary>
+		<p class="text-fg-muted text-meta">{m.requirement_questions_note()}</p>
+		<ul class="mt-3 flex flex-col gap-5">
+			{#each requirement.readerQuestions as entry (`${entry.ref} ${entry.id}`)}
+				<li>
+					<p class="text-fg-muted text-meta font-mono"><ClauseRef ref={entry.ref} /></p>
+					<p class="text-fg mt-0.5 font-medium">{entry.question}</p>
+					<p class="text-fg-secondary mt-1">{entry.answer}</p>
+					{@render examples(m.requirement_questions_good(), IconCheck, entry.good)}
+					{@render examples(m.requirement_questions_bad(), IconX, entry.bad)}
+				</li>
+			{/each}
+		</ul>
+	</details>
+{/if}
 {#if requirement.whyItMatters}
 	<details class="mt-4">
 		<summary class="min-h-11 cursor-pointer py-2 font-medium">{m.requirement_why()}</summary>

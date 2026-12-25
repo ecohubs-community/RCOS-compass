@@ -17,7 +17,8 @@
  *    docs/03-data-model.md §4, §7.
  *
  * 3. THE PUBLISHED GUIDANCE — every authored section has a question in the
- *    default locale, and no prompt or example is empty.
+ *    default locale, and no prompt or example is empty. A reader question names
+ *    a real clause or spec section and has no empty text.
  *
  * 4. COMPASS'S ANNOTATIONS — standard/<id>/<version>/annotations.yaml, outside
  *    the manifest, holds effort and ordering edges that point at real sections.
@@ -219,6 +220,34 @@ for (const { id, version } of manifest.standards ?? []) {
 					value.some((entry) => typeof entry !== 'string' || entry.trim().length === 0)
 				) {
 					note(`${where} (${locale}): ${field} must be a list of non-empty text.`);
+				}
+			}
+		}
+	}
+
+	// The reader questions, shown beside the clause each one names. A `ref` to
+	// nothing would hide a question without an error, and an empty text would
+	// render as a question nobody answered.
+	const isText = (value) => typeof value === 'string' && value.trim().length > 0;
+	const specSections = existsSync(join(STANDARD_DIR, id, version, 'specSections.yaml'))
+		? (load(id, version, 'specSections') ?? [])
+		: [];
+	const refs = new Set([...clauses, ...specSections].map((entry) => String(entry.ref)));
+	for (const spec of specSections) {
+		for (const [locale, text] of Object.entries(spec.i18n ?? {})) {
+			for (const question of text?.questions ?? []) {
+				const where = `${id}@${version} ${spec.ref} question "${question.id}" (${locale})`;
+				for (const field of ['id', 'question', 'answer']) {
+					if (!isText(question[field])) note(`${where}: ${field} is empty.`);
+				}
+				if (question.ref != null && !refs.has(String(question.ref))) {
+					note(`${where}: "${question.ref}" is neither a clause nor a spec section.`);
+				}
+				for (const field of ['good', 'bad']) {
+					const value = question[field];
+					if (value !== undefined && !(Array.isArray(value) && value.every(isText))) {
+						note(`${where}: ${field} must be a list of non-empty text.`);
+					}
 				}
 			}
 		}

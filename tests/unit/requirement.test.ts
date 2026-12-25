@@ -91,6 +91,42 @@ describe('requirementFor', () => {
 	});
 });
 
+describe('the reader questions of a requirement', () => {
+	const questions = (key: string, locale = 'en') =>
+		requirementFor(view, key, locale)!.readerQuestions;
+
+	it('are those of the clauses it quotes, in the order it quotes them', () => {
+		expect(
+			questions('membership-agreement.member-obligations').map((q) => [
+				q.ref,
+				q.good.length,
+				q.bad.length
+			])
+		).toEqual([
+			['3.4.4', 3, 3],
+			['3.4.5', 3, 3]
+		]);
+	});
+
+	it('include those of a clause the section only relies on', () => {
+		const shown = requirementFor(view, 'membership-agreement.member-rights', 'en')!;
+		expect(shown.clauses.find((c) => c.ref === '3.4.4')!.owned).toBe(false);
+		expect(shown.readerQuestions.map((q) => q.ref)).toContain('3.4.4');
+	});
+
+	it('are in the community’s language', () => {
+		const key = 'membership-agreement.member-obligations';
+		expect(questions(key, 'de')[1]!.answer).not.toBe(questions(key)[1]!.answer);
+	});
+
+	it('are none where no quoted clause has one', () => {
+		const without = view
+			.authoredSections()
+			.find((s) => s.clauseRefs.every((ref) => view.readerQuestions(ref, 'en').length === 0))!;
+		expect(questions(without.key)).toEqual([]);
+	});
+});
+
 describe('clause references', () => {
 	it('sort by number, not as text', () => {
 		expect(['3.6.10', '3.6.2', '3.10.1', '3.6.1'].sort(compareRefs)).toEqual([

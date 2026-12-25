@@ -8,8 +8,11 @@ import type {
 	GlossaryTerm,
 	Locale,
 	Localised,
+	PublishedQuestion,
+	ReaderQuestion,
 	Section,
 	SectionGuidance,
+	SpecSection,
 	Standard,
 	StandardId,
 	StandardMeta,
@@ -78,6 +81,12 @@ function readAnnotations(
 	return parsed?.sections ?? {};
 }
 
+/** Explanations beside the standard, so a standard without them loads too. */
+function readSpecSections(root: string, id: StandardId, version: Version): SpecSection[] {
+	if (!existsSync(join(root, id, version, 'specSections.yaml'))) return [];
+	return readYaml<SpecSection[]>(root, id, version, 'specSections') ?? [];
+}
+
 export function loadStandard(
 	id: StandardId,
 	version: Version,
@@ -97,6 +106,7 @@ export function loadStandard(
 			sections: readYaml<Section[]>(root, id, version, 'sections'),
 			artifacts: readYaml<Artifact[]>(root, id, version, 'artifacts'),
 			glossary: readYaml<GlossaryTerm[]>(root, id, version, 'glossary'),
+			specSections: readSpecSections(root, id, version),
 			annotations: readAnnotations(root, id, version)
 		};
 	} catch (error) {
@@ -127,6 +137,7 @@ export class StandardView {
 	readonly #sectionsByKey = new Map<string, Section>();
 	readonly #artifactsByKey = new Map<string, Artifact>();
 	readonly #glossaryByKey = new Map<string, GlossaryTerm>();
+	readonly #questionsByRef = new Map<string, { spec: SpecSection; published: PublishedQuestion }[]>();
 
 	constructor(private readonly standard: Standard) {
 		this.meta = standard.meta;
@@ -137,6 +148,13 @@ export class StandardView {
 		for (const section of standard.sections) this.#sectionsByKey.set(section.key, section);
 		for (const artifact of standard.artifacts) this.#artifactsByKey.set(artifact.key, artifact);
 		for (const term of standard.glossary) this.#glossaryByKey.set(term.key, term);
+		for (const spec of standard.specSections) {
+			for (const published of spec.i18n[standard.meta.defaultLocale]?.questions ?? []) {
+				if (!published.ref) continue;
+				const same = this.#questionsByRef.get(published.ref) ?? [];
+				this.#questionsByRef.set(published.ref, [...same, { spec, published }]);
+			}
+		}
 	}
 
 	get clauses(): readonly Clause[] {
@@ -298,6 +316,23 @@ export class StandardView {
 
 	clauseText(clause: Clause, locale: Locale): Localised<string> {
 		return this.localise(clause.i18n, locale);
+	}
+
+	/**
+	 * What readers ask about a clause, in the community's language.
+	 *
+	 * Falls back to the default locale as a whole question: an answer in one
+	 * language under a question in another helps nobody.
+	 */
+	readerQuestions(
+		ref: string,
+		locale: Locale
+	): ReaderQuestion[] {
+		return (this.#questionsByRef.get(ref) ?? []).map(({ spec, published }) => {
+			const translated = spec.i18n[locale]?.questions?.find((q) => q.id === published.id);
+			const { id, question, answer, good = [], bad = [] } = translated ?? published;
+			return { id, ref, question, answer, good, bad };
+		});
 	}
 
 	/**

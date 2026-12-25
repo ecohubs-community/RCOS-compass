@@ -85,7 +85,9 @@ test.describe('a discussion', () => {
 		const sheet = page.getByRole('dialog', { name: 'The RCOS requirement' });
 		await expect(sheet).toBeVisible();
 		for (const clause of ['3.6.1', '3.6.2', '3.6.4']) {
-			await expect(sheet.getByText(`§${clause}`, { exact: true })).toBeVisible();
+			await expect(
+				sheet.locator('blockquote').getByText(`§${clause}`, { exact: true })
+			).toBeVisible();
 		}
 		await expect(sheet.locator('blockquote[aria-current="true"]')).toContainText(
 			'Exit procedures MUST be explicit, documented, and non-punitive.'
