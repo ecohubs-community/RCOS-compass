@@ -438,194 +438,166 @@ describe('many standards side by side', () => {
 });
 
 describe('the vendored copy is pinned to its source', () => {
-	const run = () =>
-		execFileSync('node', ['scripts/check-standard.mjs'], { cwd: repoRoot, encoding: 'utf8' });
+	const run = (cwd: string) =>
+		execFileSync('node', ['scripts/check-standard.mjs'], { cwd, encoding: 'utf8' });
+
+	/**
+	 * What the checker reports once one vendored file is changed.
+	 *
+	 * On a copy, never in place: other test files read the standard while this
+	 * one runs, and a run killed halfway would leave it broken.
+	 */
+	function problemsWith(name: string, change: (text: string) => string): string {
+		const dir = mkdtempSync(join(tmpdir(), 'rcos-check-'));
+		try {
+			cpSync(standardRoot, join(dir, 'standard'), { recursive: true });
+			cpSync(join(repoRoot, 'scripts/check-standard.mjs'), join(dir, 'scripts/check-standard.mjs'));
+			symlinkSync(join(repoRoot, 'node_modules'), join(dir, 'node_modules'));
+			const file = join(dir, 'standard', 'rcos-core', '0.1', name);
+			writeFileSync(file, change(readFileSync(file, 'utf8')));
+			try {
+				run(dir);
+			} catch (error) {
+				return String((error as { stderr?: string }).stderr ?? '');
+			}
+			throw new Error(`the checker accepted the changed ${name}`);
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	}
+
+	/** Change a file as data rather than as text. */
+	const edited =
+		<T>(edit: (content: T) => void) =>
+		(text: string): string => {
+			const content = yaml.load(text) as T;
+			edit(content);
+			return yaml.dump(content, { lineWidth: 100, noRefs: true, sortKeys: false });
+		};
 
 	it('passes as vendored', () => {
-		expect(() => run()).not.toThrow();
+		expect(() => run(repoRoot)).not.toThrow();
 	});
 
 	it('fails when a section owns a clause but is not authored', () => {
 		// Proving the invariant fires rather than trusting it: the checker is the
 		// only thing standing between a bad regeneration and a readiness number
 		// computed against text nobody is ever asked to write.
-		const file = join(standardRoot, 'rcos-core', '0.1', 'sections.yaml');
-		const original = readFileSync(file, 'utf8');
-		const sections = yaml.load(original) as { key: string; disposition: string }[];
-		sections.find((x) => x.key === 'purpose-charter.primary-purpose')!.disposition = 'derived';
-		writeFileSync(file, yaml.dump(sections, { lineWidth: 100, noRefs: true, sortKeys: false }));
-		try {
-			run();
-			expect.unreachable('the section invariant should have failed');
-		} catch (error) {
-			const output = String((error as { stdout?: string; stderr?: string }).stderr ?? '');
-			// It trips the hash check too, which is correct — but the section
-			// invariant is the one being proved here.
-			expect(output).toContain('only an authored section can answer one');
-		} finally {
-			writeFileSync(file, original);
-		}
+		const output = problemsWith(
+			'sections.yaml',
+			edited<{ key: string; disposition: string }[]>((sections) => {
+				sections.find((x) => x.key === 'purpose-charter.primary-purpose')!.disposition = 'derived';
+			})
+		);
+		// It trips the hash check too, which is correct — but the section
+		// invariant is the one being proved here.
+		expect(output).toContain('only an authored section can answer one');
 	});
 
 	it('fails when an optional section owns a MUST clause', () => {
 		// Secondary Purposes is the real near-miss: its template says "remove it if
 		// you have none", but it owns 2.1.4, a MUST.
-		const file = join(standardRoot, 'rcos-core', '0.1', 'sections.yaml');
-		const original = readFileSync(file, 'utf8');
-		const sections = yaml.load(original) as { key: string; optional: boolean }[];
-		sections.find((x) => x.key === 'purpose-charter.secondary-purposes')!.optional = true;
-		writeFileSync(file, yaml.dump(sections, { lineWidth: 100, noRefs: true, sortKeys: false }));
-		try {
-			run();
-			expect.unreachable('the optional-section check should have failed');
-		} catch (error) {
-			const output = String((error as { stdout?: string; stderr?: string }).stderr ?? '');
-			expect(output).toContain(
-				'purpose-charter.secondary-purposes: optional, but it owns MUST clause(s) 2.1.4'
-			);
-		} finally {
-			writeFileSync(file, original);
-		}
+		const output = problemsWith(
+			'sections.yaml',
+			edited<{ key: string; optional: boolean }[]>((sections) => {
+				sections.find((x) => x.key === 'purpose-charter.secondary-purposes')!.optional = true;
+			})
+		);
+		expect(output).toContain(
+			'purpose-charter.secondary-purposes: optional, but it owns MUST clause(s) 2.1.4'
+		);
 	});
 
 	it('fails on a reader question about nothing, or with an empty text, and names it', () => {
 		type Question = { id: string; ref?: string; answer: string; bad?: string[] };
-		// On a copy, not in place: other test files read these questions while
-		// this one runs.
-		const dir = mkdtempSync(join(tmpdir(), 'rcos-check-'));
-		cpSync(standardRoot, join(dir, 'standard'), { recursive: true });
-		cpSync(join(repoRoot, 'scripts/check-standard.mjs'), join(dir, 'scripts/check-standard.mjs'));
-		symlinkSync(join(repoRoot, 'node_modules'), join(dir, 'node_modules'));
-		const file = join(dir, 'standard', 'rcos-core', '0.1', 'specSections.yaml');
-		const specs = yaml.load(readFileSync(file, 'utf8')) as {
-			ref: string;
-			i18n: Record<string, { questions: Question[] }>;
-		}[];
-		const question = (locale: string, id: string) =>
-			specs.flatMap((s) => s.i18n[locale]!.questions).find((q) => q.id === id)!;
-		question('en', 'open-ended-obligation').ref = '9.9.9';
-		question('de', 'open-ended-obligation').bad = [''];
-		question('es', 'obligation-without-right').answer = ' ';
-		writeFileSync(file, yaml.dump(specs, { lineWidth: 100, noRefs: true, sortKeys: false }));
-		try {
-			execFileSync('node', ['scripts/check-standard.mjs'], { cwd: dir, encoding: 'utf8' });
-			expect.unreachable('the reader question check should have failed');
-		} catch (error) {
-			const output = String((error as { stdout?: string; stderr?: string }).stderr ?? '');
-			expect(output).toContain(
-				'question "open-ended-obligation" (en): "9.9.9" is neither a clause nor a spec section'
-			);
-			expect(output).toContain(
-				'question "open-ended-obligation" (de): bad must be a list of non-empty text'
-			);
-			expect(output).toContain('question "obligation-without-right" (es): answer is empty');
-		} finally {
-			rmSync(dir, { recursive: true, force: true });
-		}
+		const output = problemsWith(
+			'specSections.yaml',
+			edited<
+				{
+					ref: string;
+					i18n: Record<string, { questions: Question[] }>;
+				}[]
+			>((specs) => {
+				const question = (locale: string, id: string) =>
+					specs.flatMap((s) => s.i18n[locale]!.questions).find((q) => q.id === id)!;
+				question('en', 'open-ended-obligation').ref = '9.9.9';
+				question('de', 'open-ended-obligation').bad = [''];
+				question('es', 'obligation-without-right').answer = ' ';
+			})
+		);
+		expect(output).toContain(
+			'question "open-ended-obligation" (en): "9.9.9" is neither a clause nor a spec section'
+		);
+		expect(output).toContain(
+			'question "open-ended-obligation" (de): bad must be a list of non-empty text'
+		);
+		expect(output).toContain('question "obligation-without-right" (es): answer is empty');
 	});
 
 	it('fails when an authored section has no question, and names it', () => {
 		// The question is published upstream now, so removing one trips the hash
 		// check too — correct, but the guidance rule is the one being proved.
-		const file = join(standardRoot, 'rcos-core', '0.1', 'sections.yaml');
-		const original = readFileSync(file, 'utf8');
-		const sections = yaml.load(original) as { key: string; i18n: Record<string, object> }[];
-		const section = sections.find((x) => x.key === 'exit-protocol.voluntary-exit')!;
-		delete (section.i18n.en as { question?: string }).question;
-		writeFileSync(file, yaml.dump(sections, { lineWidth: 100, noRefs: true, sortKeys: false }));
-		try {
-			run();
-			expect.unreachable('the guidance check should have failed');
-		} catch (error) {
-			const output = String((error as { stdout?: string; stderr?: string }).stderr ?? '');
-			expect(output).toContain(
-				'exit-protocol.voluntary-exit: authored, but has no question in "en"'
-			);
-		} finally {
-			writeFileSync(file, original);
-		}
+		const output = problemsWith(
+			'sections.yaml',
+			edited<{ key: string; i18n: Record<string, object> }[]>((sections) => {
+				const section = sections.find((x) => x.key === 'exit-protocol.voluntary-exit')!;
+				delete (section.i18n.en as { question?: string }).question;
+			})
+		);
+		expect(output).toContain('exit-protocol.voluntary-exit: authored, but has no question in "en"');
 	});
 
 	it('fails when a published prompt is empty, and names the section and locale', () => {
-		const file = join(standardRoot, 'rcos-core', '0.1', 'sections.yaml');
-		const original = readFileSync(file, 'utf8');
-		const sections = yaml.load(original) as {
-			key: string;
-			i18n: Record<string, { prompts?: string[] }>;
-		}[];
-		sections.find((x) => x.key === 'exit-protocol.voluntary-exit')!.i18n.de!.prompts = [
-			'Wie?',
-			' '
-		];
-		writeFileSync(file, yaml.dump(sections, { lineWidth: 100, noRefs: true, sortKeys: false }));
-		try {
-			run();
-			expect.unreachable('the guidance check should have failed');
-		} catch (error) {
-			const output = String((error as { stdout?: string; stderr?: string }).stderr ?? '');
-			expect(output).toContain(
-				'exit-protocol.voluntary-exit (de): prompts must be a list of non-empty text'
-			);
-		} finally {
-			writeFileSync(file, original);
-		}
+		const output = problemsWith(
+			'sections.yaml',
+			edited<
+				{
+					key: string;
+					i18n: Record<string, { prompts?: string[] }>;
+				}[]
+			>((sections) => {
+				sections.find((x) => x.key === 'exit-protocol.voluntary-exit')!.i18n.de!.prompts = [
+					'Wie?',
+					' '
+				];
+			})
+		);
+		expect(output).toContain(
+			'exit-protocol.voluntary-exit (de): prompts must be a list of non-empty text'
+		);
 	});
 
 	it('refuses a question written back into the annotations, which would never be shown', () => {
 		// annotations.yaml is Compass's own file, outside the manifest, so this
 		// trips the annotation rule and nothing else.
-		const file = join(standardRoot, 'rcos-core', '0.1', 'annotations.yaml');
-		const original = readFileSync(file, 'utf8');
-		const parsed = yaml.load(original) as { sections: Record<string, Record<string, unknown>> };
-		parsed.sections['exit-protocol.voluntary-exit']!.question = 'How does a member leave?';
-		writeFileSync(file, yaml.dump(parsed, { lineWidth: 100, noRefs: true, sortKeys: false }));
-		try {
-			run();
-			expect.unreachable('the annotation check should have failed');
-		} catch (error) {
-			const output = String((error as { stdout?: string; stderr?: string }).stderr ?? '');
-			expect(output).toContain(
-				'annotation "exit-protocol.voluntary-exit": "question" is not an annotation field'
-			);
-			expect(output).not.toContain('does not match the published hash');
-		} finally {
-			writeFileSync(file, original);
-		}
+		const output = problemsWith(
+			'annotations.yaml',
+			edited<{ sections: Record<string, Record<string, unknown>> }>((parsed) => {
+				parsed.sections['exit-protocol.voluntary-exit']!.question = 'How does a member leave?';
+			})
+		);
+		expect(output).toContain(
+			'annotation "exit-protocol.voluntary-exit": "question" is not an annotation field'
+		);
+		expect(output).not.toContain('does not match the published hash');
 	});
 
 	it('fails when an annotation depends on a section that does not exist', () => {
-		const file = join(standardRoot, 'rcos-core', '0.1', 'annotations.yaml');
-		const original = readFileSync(file, 'utf8');
-		const parsed = yaml.load(original) as { sections: Record<string, { dependsOn: string[] }> };
-		parsed.sections['exit-protocol.voluntary-exit']!.dependsOn = ['nothing.like-this'];
-		writeFileSync(file, yaml.dump(parsed, { lineWidth: 100, noRefs: true, sortKeys: false }));
-		try {
-			run();
-			expect.unreachable('the annotation check should have failed');
-		} catch (error) {
-			const output = String((error as { stdout?: string; stderr?: string }).stderr ?? '');
-			expect(output).toContain(
-				'annotation "exit-protocol.voluntary-exit": depends on "nothing.like-this", which is not a section'
-			);
-		} finally {
-			writeFileSync(file, original);
-		}
+		const output = problemsWith(
+			'annotations.yaml',
+			edited<{ sections: Record<string, { dependsOn: string[] }> }>((parsed) => {
+				parsed.sections['exit-protocol.voluntary-exit']!.dependsOn = ['nothing.like-this'];
+			})
+		);
+		expect(output).toContain(
+			'annotation "exit-protocol.voluntary-exit": depends on "nothing.like-this", which is not a section'
+		);
 	});
 
 	it('fails when a vendored file is edited by hand', () => {
-		const file = join(standardRoot, 'rcos-core', '0.1', 'meta.yaml');
-		const original = readFileSync(file, 'utf8');
-		writeFileSync(file, original + '\n# edited by hand\n');
-		try {
-			run();
-			expect.unreachable('the integrity check should have failed');
-		} catch (error) {
-			const output = String((error as { stdout?: string; stderr?: string }).stderr ?? '');
-			expect(output).toContain('does not match the published hash');
-			expect(output).toContain('not a place to edit the standard');
-		} finally {
-			writeFileSync(file, original);
-		}
+		const output = problemsWith('meta.yaml', (text) => text + '\n# edited by hand\n');
+		expect(output).toContain('does not match the published hash');
+		expect(output).toContain('not a place to edit the standard');
 	});
 }, 30_000);
 
