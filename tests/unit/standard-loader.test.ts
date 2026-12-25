@@ -170,11 +170,22 @@ describe('what a section is, not only what it says', () => {
 		}
 	});
 
-	it('leaves 94 sections for a community to write, not 118', () => {
-		// The 24 difference is the busywork this classification removes: 19
-		// Ratification Records, 4 specimen entries and 1 generated table.
-		expect(view.sections).toHaveLength(118);
+	it('leaves 94 sections for a community to write, not 119', () => {
+		// The 25 difference is the busywork this classification removes: 19
+		// Ratification Records, 5 records filled in each time and 1 summary table.
+		expect(view.sections).toHaveLength(119);
 		expect(view.authoredSections()).toHaveLength(94);
+	});
+
+	it('never asks a community to write a signature block', () => {
+		// One is filled in per person and copy. It cites 3.2.2 — consent at
+		// onboarding — and must not take that clause from the section owning it.
+		const signatures = view.section('membership-agreement.signatures')!;
+		expect(signatures.disposition).toBe('instance_record');
+		expect(signatures.clauseRefs).toEqual(['3.2.2']);
+		expect(signatures.ownsClauses).toEqual([]);
+		expect(view.clauseByRef('3.2.2')!.owner).not.toBe(signatures.key);
+		expect(view.requiredSectionsOf('membership-agreement')).not.toContain(signatures);
 	});
 
 	it('gives every mandatory artifact a Ratification Record the platform fills', () => {

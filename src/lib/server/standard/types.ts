@@ -44,7 +44,7 @@ export type Clause = {
  *
  * Most sections are written by the community, and those are the only ones an
  * artifact's completeness may depend on. The rest exist in the template for
- * other reasons, and asking a community to fill them in would be 24 pieces of
+ * other reasons, and asking a community to fill them in would be 25 pieces of
  * busywork standing between them and compliance:
  *
  *  - `filled_from_decision` — every Ratification Record. Compass already holds
@@ -54,7 +54,8 @@ export type Clause = {
  *  - `derived` — a view over other sections (the Role Registry's summary table),
  *    generated so it cannot fall out of step with what it summarises.
  *  - `instance_record` — the *shape* of an entry that recurs, shown in the
- *    template as a specimen. One is written per event, not one per community.
+ *    template as a specimen, or a signature block. One is written per event or
+ *    person, not one per community.
  */
 export type SectionDisposition =
 	| 'authored'

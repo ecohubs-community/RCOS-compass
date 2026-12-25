@@ -111,6 +111,11 @@ definitions with one answer per community. One is written per event, forever.
 **The 1 derived view** is the Role Registry's summary table, generated from the
 roles defined below it so the two cannot disagree.
 
+*Added 25 December 2026:* RCOS-website gave the Membership Agreement a
+`signatures` section, a fifth `instance_record` — one signature block per person
+and copy. It cites 3.2.2 and owns nothing, so the core has 119 sections and still
+94 authored. The counts above are those of September.
+
 The twenty-fifth, `experiment-template.expiry-and-renewal`, is a real definition
 that owns no clause only because the experiment MUSTs moved to the Change
 Protocol (rule 2). It is listed as `authored` deliberately, so the judgement is

@@ -212,7 +212,7 @@ export class StandardView {
 	 *
 	 * This is the denominator of artifact completeness (docs/03-data-model.md
 	 * §3b). The others are filled by the platform, generated, or written once per
-	 * event — counting them would put 24 pieces of busywork between a community
+	 * event — counting them would put 25 pieces of busywork between a community
 	 * and compliance, most of them Ratification Records the tool already holds.
 	 */
 	authoredSections(): Section[] {

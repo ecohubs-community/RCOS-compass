@@ -11,9 +11,9 @@ import { openWork, sectionAnswers, type ClauseAnswers } from './section-definiti
  * Which artifacts a community has finished. docs/03-data-model.md §3b.
  *
  * The rule the whole phase turns on: **completeness counts only required
- * authored sections.** Of RCOS-Core 0.1's 118 sections, 94 are authored; the
- * other 24 are Ratification Records the platform fills, a generated summary
- * table, and specimen entries that recur per event. Counting them would put 24
+ * authored sections.** Of RCOS-Core 0.1's 119 sections, 94 are authored; the
+ * other 25 are Ratification Records the platform fills, a generated summary
+ * table, and records filled in per event or person. Counting them would put 25
  * pieces of busywork between a community and compliance, and would make an
  * artifact incomplete for want of text nobody is ever asked to write. One
  * authored section is optional (the Purpose Charter's Non-Goals): written if
